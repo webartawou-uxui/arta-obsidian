@@ -27,7 +27,7 @@ export function resolver(tree) {
 }
 
 // Один рядок, наприклад текст задачі
-export const renderLine = (t, find) => render(t.replace(/^([#>\-*+]|\d+[.)])/, '\\$1'), { find }).replace(/^<p>|<\/p>$/g, '');
+export const renderLine = (t, find) => render(t.replace(/^([#>\-*+]|\d+[.)])(?=\s|$)/, '\\$1'), { find }).replace(/^<p>|<\/p>$/g, '');
 
 export function render(src, { find = () => null, path = '', tasks = true } = {}) {
   let fm;

@@ -200,10 +200,10 @@ export class Vault {
   profile() {
     const f = [...this.files.values()].find(x => /^type:\s*профіль\s*$/m.test(x.text.slice(0, 300))), fm = f ? frontmatter(f.text) : {}, lines = f ? f.text.split(/\r?\n/) : [], s = section(lines, 'Розділи') || section(lines, 'Захоплення');
     const hobbies = (s ? lines.slice(...s) : []).map(l => /^\s*[-*]\s+(\S+)\s+\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/u.exec(l)).filter(Boolean).slice(0, 9).map(m => ({ icon: m[1].replace(/\uFE0F/g, ''), link: m[2].trim(), name: (m[3] || title(m[2])).trim() }));
-    return { path: f?.path, name: this.settings.name || fm.name || '', look: this.settings.avatar || {}, hobbies };
+    return { path: f?.path, name: this.settings.name || fm.name || '', hobbies };
   }
   hobby(h, find) {
-    const path = find(h.link), dir = path && folder(path), list = dir ? this.notes().filter(f => f.path.startsWith(dir + '/')) : [];
+    const path = h.link && find(h.link), dir = h.dir || (path && folder(path)), list = dir ? this.notes().filter(f => f.path.startsWith(dir + '/')) : [];
     return { ...h, path, dir, open: list.reduce((n, f) => n + tasks(f.text).filter(t => !t.done).length, 0), notes: list.length, at: Math.max(0, ...list.map(f => this.dates.get(f.path) || 0)) };
   }
   // Усе, що лежить у папці: підпапки, нотатки цього рівня і незроблене з усіх рівнів
@@ -223,6 +223,80 @@ export class Vault {
     return text.replace(/{{\s*title\s*}}/gi, () => title(path)).replace(/{{\s*(date|time)\s*(?::([^}]*))?}}/gi, (all, k, f) => formatDate(d, (f || (k.toLowerCase() === 'date' ? 'YYYY-MM-DD' : 'HH:mm')).trim()) ?? all);
   }
   templates() { const dir = folder(this.daily?.template || ''); return dir ? [...this.files.keys()].filter(p => p.startsWith(dir + '/') && title(p) !== title(this.daily.template)).sort((a, b) => a.localeCompare(b, 'uk')) : []; }
+  // ---------- Сторінки розділів ----------
+  within(dir) { return this.notes().filter(f => f.path.startsWith(dir + '/')).map(f => ({ ...f, fm: frontmatter(f.text) })); }
+  // Статуси беремо з шаблону: рядок "Статуси: ідея, дослідження, …"
+  statuses(type) {
+    const tpl = this.templates().map(p => this.files.get(p).text).find(t => frontmatter(t).type === type), own = /Статуси?(?:\s*\([^)]*\))?:\s*([^.\n]+)/.exec(tpl || '')?.[1].split(',').map(s => s.trim()).filter(Boolean) || [];
+    return own.length ? own : [...new Set(this.notes().map(f => frontmatter(f.text)).filter(fm => fm.type === type && fm.status).map(fm => fm.status))];
+  }
+  part(text, ...names) { const lines = text.split(/\r?\n/); for (const n of names) { const s = section(lines, n); if (s) { const t = lines.slice(s[0] + 1, s[1]).join('\n').trim(); if (plain(t) || t.includes('![')) return t; } } return ''; }
+  studio(dir) {
+    const all = this.within(dir), by = t => all.filter(f => f.fm.type === t), stages = this.statuses('випуск').length > 2 ? this.statuses('випуск') : ['ідея', 'дослідження', 'сценарій', 'візуал', 'запис', 'монтаж', 'перевірка', 'опубліковано'];
+    const work = f => {
+      const list = tasks(f.text), script = this.part(f.text, 'Текст озвучення'), words = plain(script.replace(/^#{1,6} .*$/gm, '')).split(' ').filter(w => /[\p{L}\p{N}]/u.test(w)).length, first = this.part(f.text, 'Головне питання', 'Питання', 'Питання і межі теми').split(/\r?\n/).map(plain).find(Boolean) || '';
+      return { path: f.path, title: title(f.path), type: f.fm.type, stage: stages.includes(f.fm.status) ? f.fm.status : f.fm.type === 'дослідження' ? 'дослідження' : stages[0], theme: f.fm.theme || '', deadline: /^\d{4}-\d\d-\d\d/.exec(f.fm.deadline)?.[0] || '', question: /^(головне питання|нотатки)/i.test(first) ? '' : first.slice(0, 160), words, done: list.filter(t => t.done).length, total: list.length, next: list.find(t => !t.done)?.text || '', links: new Set(f.text.match(/https?:\/\/[^\s)>\]]+/g) || []).size, at: this.dates.get(f.path) };
+    };
+    const episodes = by('випуск').map(work), linked = by('випуск').map(f => f.text).join('\n'), research = by('дослідження').filter(f => !linked.includes(`[[${title(f.path)}`)).map(work);
+    const bank = by('банк-ідей')[0], bible = by('проєкт')[0], look = by('візуальна-система')[0], used = new Set([...episodes, ...research, bank, bible, look].filter(Boolean).map(x => x.path));
+    return { stages, works: [...episodes, ...research], bank: bank && { path: bank.path, ideas: tasks(bank.text).filter(t => !t.done).map(t => ({ ...t, path: bank.path })) }, bible: bible && { path: bible.path, name: title(bible.path), motto: /принцип:?\*\*:?\s*>\s*(.+)/.exec(bible.text.replace(/\r/g, ''))?.[1].trim() || '', about: plain(this.part(bible.text, 'Позиціонування').split(/\n\s*\n/)[0]), todo: tasks(bible.text).map(t => ({ ...t, path: bible.path })) }, look: look && this.identity(look), other: all.filter(f => !used.has(f.path) && f.fm.type !== 'розділ').map(f => ({ path: f.path, title: title(f.path), text: plain(f.text).slice(0, 140) })) };
+  }
+  identity(f) {
+    const colors = [], parts = [], lines = f.text.split(/\r?\n/);
+    for (const l of lines) {
+      if (!/^\s*\|/.test(l)) continue;
+      const cells = l.trim().replace(/^\||\|$/g, '').split('|').map(c => plain(c)), hex = cells.join(' ').match(/#[0-9a-f]{6}\b/gi);
+      if (hex) colors.push({ role: cells[0], name: cells[1] && !cells[1].startsWith('#') ? cells[1] : cells[0], light: hex[0], dark: hex[1] || '', use: cells[cells.length - 1].startsWith('#') ? '' : cells[cells.length - 1] });
+    }
+    for (const l of lines) { const h = /^##\s+(.+?)\s*$/.exec(l)?.[1]; if (h) { const body = this.part(f.text, h), rows = body.split('\n').filter(x => /^\s*\|/.test(x)), bare = plain(body.replace(/^\s*\|.*$/gm, '')), full = /!\[/.test(body) || rows.slice(2).some(r => /[^\s|]/.test(r)) || (bare && !/:$/.test(bare)); parts.push({ name: h, body: full ? body : '' }); } }
+    return { path: f.path, colors, parts };
+  }
+  // Ідея з банку стає випуском, а на її місці лишається посилання
+  async startEpisode(dir, idea, from) {
+    const name = (idea || title(from.path)).replace(/[\\/:*?"<>|#^[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90) + (from ? ' (сценарій)' : ''), old = this.within(dir).find(f => f.fm.type === 'випуск'), path = `${old ? folder(old.path) : dir + '/Випуски'}/${name}.md`;
+    const tpl = this.templates().find(p => frontmatter(this.files.get(p).text).type === 'випуск');
+    let t = this.fill(tpl ? this.files.get(tpl).text : '---\ntype: випуск\nstatus: ідея\n---\n## Питання і межі теми\n\n## Структура розповіді\n\n## Текст озвучення\n\n## Пов\'язане\n', path).replace(/^Дослідження: \[\[\]\]$/m, from ? `Дослідження: [[${title(from.path)}]]` : 'Дослідження:');
+    if (from) {
+      const src = this.files.get(from.path).text, q = plain(this.part(src, 'Головне питання', 'Питання')), think = plain(this.part(src, 'Головна думка')), bones = this.part(src, 'Кістяк');
+      t = setFront(t, { status: 'сценарій' });
+      if (q) t = addTo(t, 'Питання і межі теми', [`**Питання:** ${q}`]);
+      if (think) t = addTo(t, 'Одне речення', [think]);
+      if (bones) t = addTo(t, 'Структура розповіді', bones.split(/\r?\n/));
+      if (!t.includes(`[[${title(from.path)}]]`)) t = addTo(t, 'Пов\'язане', [`Дослідження: [[${title(from.path)}]]`]);
+    } else t = addTo(t, 'Питання і межі теми', [`**Питання:** ${idea}`]);
+    await this.save(path, t);
+    return path;
+  }
+  linkIdea(path, line, was, to) { return this.change(path, 'ідея з', t => { const l = (t ?? '').split('\n'), i = l[line]?.includes(was) ? line : l.findIndex(x => x.includes(was)); if (i < 0) return t; l[i] = `- [[${title(to)}]]${l[i].endsWith('\r') ? '\r' : ''}`; return l.join('\n'); }); }
+  addIdea(path, text) { return this.change(path, 'ідея в', t => addTo(t ?? '', 'Теми', [`- [ ] ${text.replace(/\s+/g, ' ').trim()}`])); }
+  setStatus(path, status) { return this.change(path, 'статус', t => t === null ? t : setFront(t, { status })); }
+  // Головне з конспектів: виноски, кроки, підказка, таблиця фаз
+  knowledge(dir) {
+    return this.within(dir).filter(f => !['розділ', 'тренування'].includes(f.fm.type)).map(f => {
+      const text = f.text.replace(/\r/g, ''), calls = [...text.matchAll(/^> \[!(\w+)\][+-]? *(.*)\n((?:>.*(?:\n|$))*)/gm)].map(m => ({ kind: m[1].toLowerCase(), name: plain(m[2]), text: plain(m[3]) })).filter(c => c.text && c.kind !== 'question');
+      const lines = text.split('\n'), at = lines.findIndex(l => /^\s*\|\s*Фаза\s*\|/i.test(l)), phases = [];
+      for (let i = at + 2; at >= 0 && /^\s*\|/.test(lines[i] || ''); i++) phases.push(lines[i].trim().replace(/^\||\|$/g, '').split('|').map(plain));
+      return { path: f.path, title: title(f.path), calls, phases, steps: this.part(text, 'Як застосувати').split('\n').map(l => /^\d+[.)]\s+(.+)/.exec(l)?.[1]).filter(Boolean), cue: /\*\*Підказка[^*]*\*\*:?\s*(.+)/.exec(text)?.[1].split('→').map(plain) || [] };
+    });
+  }
+  training(dir) { return this.within(dir).filter(f => f.fm.type === 'тренування').map(f => ({ path: f.path, date: /^\d{4}-\d\d-\d\d/.exec(f.fm.date)?.[0] || '', focus: f.fm.focus || '', minutes: parseFloat(f.fm.duration) || 0, rating: +f.fm.rating || 0, todo: tasks(f.text).filter(t => !t.done).map(t => ({ ...t, path: f.path })) })).filter(t => t.date).sort((a, b) => b.date.localeCompare(a.date)); }
+  async saveTraining(dir, v) {
+    const key = dayKey(new Date()), path = `${dir}/Тренування/Тренування_${key}.md`, tpl = this.templates().map(p => this.files.get(p)).find(f => frontmatter(f.text).type === 'тренування');
+    await this.change(path, 'тренування', t => {
+      t = setFront(t ?? this.fill(tpl?.text || '## Що робили\n\n## Що виправити\n', path), { type: 'тренування', date: key, focus: /[:#"[\]{}]/.test(v.focus) ? JSON.stringify(v.focus) : v.focus, duration: v.minutes || '', rating: v.rating || '' });
+      if (v.good) t = addTo(t, 'Що вийшло', [`- ${v.good}`]);
+      if (v.fix) t = addTo(t, 'Що виправити', [`- [ ] ${v.fix}`]);
+      return t;
+    });
+  }
+  // Поки немає нотатки «Профіль», розділами стають самі папки
+  guess() {
+    const diary = folder(this.dailyPath(dayKey(new Date()))), dirs = new Set(), icons = [[/канал|youtube|відео/i, '🎬'], [/волейбол/i, '🏐'], [/спорт|зал/i, '🏋'], [/дизайн|ux|робота/i, '🎨'], [/навчан|універ/i, '💻'], [/про[єе]кт/i, '🚀'], [/glovo/i, '🛵'], [/ресурс|книг/i, '📚']];
+    for (const f of this.notes()) { const p = f.path.split('/'); if (p.length < 2 || f.path.startsWith(diary + '/') || /inbox|вхідні|життя/i.test(p[0])) continue; dirs.add(/хобі/i.test(p[0]) && p.length > 2 ? p.slice(0, 2).join('/') : p[0]); }
+    const g = folder(folder(this.shiftNote().path));
+    if (g && this.notes().some(f => f.path.startsWith(g + '/'))) dirs.add(g);
+    return [...dirs].sort((a, b) => (/хобі/i.test(b) - /хобі/i.test(a)) || a.localeCompare(b, 'uk')).map(dir => { const name = title(dir).replace(/^\d+[\s._-]+/, ''); return { dir, name, icon: icons.find(([re]) => re.test(name))?.[1] || '📁' }; });
+  }
   // Скільки днів поспіль та сама справа переноситься незробленою
   carried(text, today) {
     let n = 1;
@@ -263,7 +337,7 @@ export class Vault {
       for (const t of list) if (!t.done && t.due) open.push({ ...t, path: f.path });
       const fm = f.text.startsWith('---') ? frontmatter(f.text) : {};
       if (/^(про[єе]кт|project-hub)$/i.test(fm.type) && fm.status && !DONE_STATUS.test(fm.status)) projects.push({ path: f.path, deadline: /^\d{4}-\d{2}-\d{2}/.exec(fm.deadline)?.[0] || null, done: list.filter(t => t.done).length, total: list.length });
-      if (fm.type === 'glovo-зміна' && /^\d{4}-\d{2}/.test(fm.date)) { const n = k => parseFloat(fm[k]) || 0; shifts.push({ path: f.path, date: fm.date.slice(0, 10), hours: n('hours'), orders: n('orders'), net: n('income') + n('tips') + n('bonus') - n('expenses') }); }
+      if (fm.type === 'glovo-зміна' && /^\d{4}-\d{2}/.test(fm.date)) { const n = k => parseFloat(fm[k]) || 0; shifts.push({ path: f.path, date: fm.date.slice(0, 10), hours: n('hours'), orders: n('orders'), km: n('km'), tips: n('tips'), spent: n('expenses'), net: n('income') + n('tips') + n('bonus') - n('expenses') }); }
     }
     const byDue = (a, b) => a.due.localeCompare(b.due) || b.hot - a.hot, week = shift(today, 7);
     let streak = 0;

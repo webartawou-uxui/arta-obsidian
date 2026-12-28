@@ -8,4 +8,4 @@
 - Токен зберігається лише в браузері власника, зашифрований паролем (PBKDF2-SHA-256, 600 000 ітерацій, AES-256-GCM).
 - Сайт звертається тільки до api.github.com. Сторонніх скриптів і аналітики немає.
 
-Шрифт Manrope: SIL OFL 1.1 (`fonts/OFL.txt`). Іконки Phosphor: MIT.
+Шрифти Manrope і Geologica: SIL OFL 1.1 (`fonts/OFL.txt`, `fonts/OFL-Geologica.txt`). Іконки Phosphor: MIT.
