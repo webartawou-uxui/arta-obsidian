@@ -1,3 +1,5 @@
+import { calc } from './calc.js';
+import { frontmatter } from './util.js';
 // Невеликий Markdown для нотаток Obsidian. Увесь текст екранується, HTML з нотаток не виконується.
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 export const noteHref = p => '#/n/' + encodeURIComponent(p);
@@ -28,9 +30,16 @@ export function resolver(tree) {
 export const renderLine = (t, find) => render(t.replace(/^([#>\-*+]|\d+[.)])/, '\\$1'), { find }).replace(/^<p>|<\/p>$/g, '');
 
 export function render(src, { find = () => null, path = '', tasks = true } = {}) {
+  let fm;
+  const front = () => fm ??= frontmatter(src);
   const inline = s => {
     const keep = [], hold = h => `\u0000${keep.push(h) - 1}\u0000`;
-    s = s.replace(/\u0000/g, '').replace(/(`+)(.+?)\1/g, (_, t, c) => hold(`<code>${esc(c.trim())}</code>`));
+    s = s.replace(/\u0000/g, '').replace(/(`+)(.+?)\1/g, (_, t, c) => {
+      c = c.trim();
+      // формули Dataview і поля Meta Bind показуємо готовим значенням
+      const sum = /^=\s*(.+)$/.exec(c), input = /^(?:INPUT|VIEW)\[.*?:\s*([\p{L}\w-]+)\]$/u.exec(c), v = sum ? calc(sum[1], front()) : input ? front()[input[1]] ?? '' : null;
+      return hold(v === null ? `<code>${esc(c)}</code>` : `<strong>${esc(v === '' ? '—' : v)}</strong>`);
+    });
     s = s.replace(/\\([\\`*_{}[\]()#+\-.!|~=>])/g, (_, c) => hold(esc(c)));
     s = s.replace(/(!?)\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, bang, t, h = '', a) => {
       const hit = t.trim() ? find(t, path) : path;
@@ -119,7 +128,7 @@ export function render(src, { find = () => null, path = '', tasks = true } = {})
     }
     return out.join('');
   }
-  let L = src.replace(/^\uFEFF/, '').split(/\r?\n/).map((t, n) => ({ t, n })), props = '';
+  let L = src.replace(/^\uFEFF/, '').split(/\r?\n/).map((t, n) => ({ t: t.replace(/%%.*?%%/g, ''), n })), props = '';
   if (L[0].t.trim() === '---') {
     const end = L.findIndex((l, i) => i && l.t.trim() === '---');
     if (end > 0) {

@@ -1,12 +1,12 @@
 // Сховище Obsidian у приватному репозиторії: читання, запис і все, що показує дашборд
 import { ApiError, b64, unb64 } from './gh.js';
-import { addTo, dayKey, folder, formatDate, fromKey, frontmatter, item, moodOf, pad, plain, section, shift, tasks, title } from './util.js';
+import { addTo, dayKey, folder, formatDate, fromKey, frontmatter, item, moodOf, pad, plain, section, setFront, shift, tasks, title } from './util.js';
 
 const IMG = /\.(png|jpe?g|gif|webp|svg|avif)$/i, SETTINGS = '.arta/settings.json';
 export const ROTATE = ['Що вчора вийшло добре?', 'Що сьогодні може завадити і як це обійти?', 'Що нового стало відомо за вчора?', 'За що сьогодні хочеться подякувати?', 'Яка думка зараз крутиться в голові?', 'Що приємного можна зробити сьогодні для себе?', 'Яку ідею шкода було б забути?'];
 const LABELS = ['Добре вчора', 'Може завадити', 'Нове', 'Вдячність', 'Думка', 'Для себе', 'Ідея'];
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
-const TODO = 'Головне сьогодні', MORNING = 'Ранок', THOUGHTS = ['Ідеї / думки', 'Думки дня'];
+const TODO = 'Головне сьогодні', MORNING = 'Ранок', DONE_STATUS = /^(готово|завершено|пауза|архів|done)$/i, DONE = 'Що зробив', THOUGHTS = ['Ідеї / думки', 'Думки дня'];
 
 export class Vault {
   constructor(session) { this.s = session; this.files = new Map(); this.images = new Map(); this.dates = new Map(); this.head = ''; this.rev = 0; this.queue = Promise.resolve(); this.wrote = 0; this.settings = {}; this.offline = false; }
@@ -133,9 +133,8 @@ export class Vault {
   }
   // Нова нотатка дня: шаблон з Obsidian і незроблене з попереднього дня
   freshDaily(key) {
-    const path = this.dailyPath(key), d = new Date(), tpl = (this.daily?.template || '').replace(/\.md$/, '') + '.md';
-    let text = (this.files.get(tpl)?.text || '').replace(/{{\s*title\s*}}/gi, () => title(path))
-      .replace(/{{\s*(date|time)\s*(?::([^}]*))?}}/gi, (all, k, f) => formatDate(d, (f || (k.toLowerCase() === 'date' ? 'YYYY-MM-DD' : 'HH:mm')).trim()) ?? all);
+    const path = this.dailyPath(key), tpl = (this.daily?.template || '').replace(/\.md$/, '') + '.md';
+    let text = this.fill(this.files.get(tpl)?.text || '', path);
     for (let i = 1; i <= 14; i++) {
       const prev = this.files.get(this.dailyPath(shift(key, -i)));
       if (!prev) continue;
@@ -173,6 +172,64 @@ export class Vault {
       return addTo(t, MORNING, rows);
     }, 'ранок у');
   }
+  // Що вже зроблено за день
+  addDone(text) { return this.day(t => addTo(t, DONE, [item('', text)])); }
+
+  // ---------- Зміна в Glovo ----------
+  shiftNote(key = dayKey(new Date())) {
+    const all = [...this.files.values()].filter(f => /^type:\s*glovo-зміна\s*$/m.test(f.text.slice(0, 400)) && !(this.service && f.path.startsWith(this.service + '/')));
+    const dir = all.length ? folder(all[all.length - 1].path) : '05 Життя/Фінанси/Glovo/Зміни', path = `${dir}/Зміна_${key}.md`, now = this.files.get(path);
+    return { key, path, exists: !!now, values: now ? frontmatter(now.text) : {} };
+  }
+  async saveShift(values, { spent, note }) {
+    const { key, path } = this.shiftNote(), n = k => values[k] || 0, round = x => Math.round(x * 100) / 100;
+    const tpl = this.templates().map(p => this.files.get(p)).find(f => /^type:\s*glovo-зміна\s*$/m.test(f.text));
+    await this.change(path, 'зміна', t => {
+      t ??= this.fill(tpl?.text || '---\ntype: glovo-зміна\n---\n## Витрати\n\n## Нотатки\n', path);
+      t = setFront(t, { type: 'glovo-зміна', date: key, ...values });
+      if (spent?.trim()) t = addTo(t, 'Витрати', [item('', spent)]);
+      if (note?.trim()) t = addTo(t, 'Нотатки', [item('', note)]);
+      return t;
+    });
+    const net = round(n('income') + n('tips') + n('bonus') - n('expenses')), row = `- [[${title(path)}|Зміна в Glovo]]: ${n('hours')} год, ${n('orders')} замовл., ${net} ₴ чистими`;
+    await this.day(t => { const lines = t.split('\n'), i = lines.findIndex(l => l.includes(`[[${title(path)}|`)); if (i < 0) return addTo(t, DONE, [row]); lines[i] = row + (lines[i].endsWith('\r') ? '\r' : ''); return lines.join('\n'); });
+  }
+
+  // ---------- Профіль ----------
+  // Нотатка з type: профіль. Розділи в ній — рядки "- 🎨 [[Нотатка|Назва]]"
+  profile() {
+    const f = [...this.files.values()].find(x => /^type:\s*профіль\s*$/m.test(x.text.slice(0, 300))), fm = f ? frontmatter(f.text) : {}, lines = f ? f.text.split(/\r?\n/) : [], s = section(lines, 'Розділи') || section(lines, 'Захоплення');
+    const hobbies = (s ? lines.slice(...s) : []).map(l => /^\s*[-*]\s+(\S+)\s+\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/u.exec(l)).filter(Boolean).slice(0, 9).map(m => ({ icon: m[1].replace(/\uFE0F/g, ''), link: m[2].trim(), name: (m[3] || title(m[2])).trim() }));
+    return { path: f?.path, name: this.settings.name || fm.name || '', look: this.settings.avatar || {}, hobbies };
+  }
+  hobby(h, find) {
+    const path = find(h.link), dir = path && folder(path), list = dir ? this.notes().filter(f => f.path.startsWith(dir + '/')) : [];
+    return { ...h, path, dir, open: list.reduce((n, f) => n + tasks(f.text).filter(t => !t.done).length, 0), notes: list.length, at: Math.max(0, ...list.map(f => this.dates.get(f.path) || 0)) };
+  }
+  // Усе, що лежить у папці: підпапки, нотатки цього рівня і незроблене з усіх рівнів
+  shelf(dir) {
+    const inside = this.notes().filter(f => f.path.startsWith(dir + '/')), dirs = new Map(), notes = [], todo = [], cmp = (a, b) => a.localeCompare(b, 'uk', { numeric: true });
+    for (const f of inside) {
+      const rest = f.path.slice(dir.length + 1).split('/');
+      if (rest.length > 1) { const d = dirs.get(rest[0]) || { name: rest[0], path: `${dir}/${rest[0]}`, n: 0, at: 0 }; d.n++; d.at = Math.max(d.at, this.dates.get(f.path) || 0); dirs.set(rest[0], d); }
+      const fm = frontmatter(f.text);
+      if (rest.length === 1 && fm.type !== 'розділ') notes.push({ path: f.path, at: this.dates.get(f.path), text: plain(f.text.replace(/^#{1,6} .*$/gm, '')).slice(0, 220), heads: f.text.replace(/```[\s\S]*?```/g, '').split(/\r?\n/).map(l => /^##\s+(.+?)\s*$/.exec(l)?.[1]).filter(Boolean).map(plain), status: fm.status || '' });
+      for (const t of tasks(f.text)) if (!t.done && t.text) todo.push({ ...t, path: f.path });
+    }
+    return { total: inside.length, dirs: [...dirs.values()].sort((a, b) => cmp(a.name, b.name)), notes: notes.sort((a, b) => cmp(a.path, b.path)), todo: todo.sort((a, b) => (a.due || '9').localeCompare(b.due || '9')) };
+  }
+  fill(text, path) {
+    const d = new Date();
+    return text.replace(/{{\s*title\s*}}/gi, () => title(path)).replace(/{{\s*(date|time)\s*(?::([^}]*))?}}/gi, (all, k, f) => formatDate(d, (f || (k.toLowerCase() === 'date' ? 'YYYY-MM-DD' : 'HH:mm')).trim()) ?? all);
+  }
+  templates() { const dir = folder(this.daily?.template || ''); return dir ? [...this.files.keys()].filter(p => p.startsWith(dir + '/') && title(p) !== title(this.daily.template)).sort((a, b) => a.localeCompare(b, 'uk')) : []; }
+  // Скільки днів поспіль та сама справа переноситься незробленою
+  carried(text, today) {
+    let n = 1;
+    for (let i = 1; i < 60; i++) { const f = this.files.get(this.dailyPath(shift(today, -i))); if (!f || !tasks(f.text).some(t => !t.done && t.text === text)) break; n++; }
+    return n;
+  }
+
   // Як у плагіні Tasks: закрита задача отримує дату
   toggle(path, line, was) {
     return this.change(path, 'задача в', t => {
@@ -205,7 +262,7 @@ export class Vault {
       const list = tasks(f.text);
       for (const t of list) if (!t.done && t.due) open.push({ ...t, path: f.path });
       const fm = f.text.startsWith('---') ? frontmatter(f.text) : {};
-      if (/^про[єе]кт$/i.test(fm.type) && fm.status === 'в-процесі') projects.push({ path: f.path, deadline: /^\d{4}-\d{2}-\d{2}/.exec(fm.deadline)?.[0] || null, done: list.filter(t => t.done).length, total: list.length });
+      if (/^(про[єе]кт|project-hub)$/i.test(fm.type) && fm.status && !DONE_STATUS.test(fm.status)) projects.push({ path: f.path, deadline: /^\d{4}-\d{2}-\d{2}/.exec(fm.deadline)?.[0] || null, done: list.filter(t => t.done).length, total: list.length });
       if (fm.type === 'glovo-зміна' && /^\d{4}-\d{2}/.test(fm.date)) { const n = k => parseFloat(fm[k]) || 0; shifts.push({ path: f.path, date: fm.date.slice(0, 10), hours: n('hours'), orders: n('orders'), net: n('income') + n('tips') + n('bonus') - n('expenses') }); }
     }
     const byDue = (a, b) => a.due.localeCompare(b.due) || b.hot - a.hot, week = shift(today, 7);
@@ -217,7 +274,7 @@ export class Vault {
     shifts.sort((a, b) => b.date.localeCompare(a.date));
     const note = this.files.get(this.dailyPath(today)) || null;
     return {
-      today, note, path: this.dailyPath(today), morning: this.morning(), streak, plan: note ? tasks(note.text) : [],
+      today, note, path: this.dailyPath(today), morning: this.morning(), streak, plan: note ? tasks(note.text).map(t => ({ ...t, days: t.done ? 0 : this.carried(t.text, today) })) : [], shift: this.shiftNote(today), glovo: shifts.length > 0 || [...this.files.values()].some(f => /^type:\s*glovo-зміна\s*$/m.test(f.text.slice(0, 400))), profile: this.profile(),
       hot: open.filter(t => t.due <= today).sort(byDue), soon: open.filter(t => t.due > today && t.due <= week).sort(byDue),
       projects: projects.sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9')), inboxDir, inbox: inboxDir ? all.filter(f => f.path.startsWith(inboxDir + '/')).map(brief) : [],
       recent: recent.slice(0, 6).map(brief), remember: old.length ? brief(old[seed * 7 % old.length]) : null, days: Array.from({ length: 30 }, (_, i) => this.info(shift(today, i - 29))), shifts,

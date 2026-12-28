@@ -64,6 +64,12 @@ export function frontmatter(text) {
   for (const l of m ? m[1].split(/\r?\n/) : []) { const x = /^([^\s:#-][^:]*):\s*(.*)$/.exec(l); if (x) out[x[1].trim()] = x[2].trim().replace(/^(["'])(.*)\1$/, '$2'); }
   return out;
 }
+// Міняє поля на початку нотатки, решту тексту не чіпає
+export function setFront(text, values) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n', m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(text), lines = m ? m[1].split(/\r?\n/) : [];
+  for (const [k, v] of Object.entries(values)) { const i = lines.findIndex(l => l.startsWith(k + ':')); if (i < 0) lines.push(`${k}: ${v}`); else lines[i] = `${k}: ${v}`; }
+  return `---${eol}${lines.join(eol)}${eol}---` + (m ? text.slice(m[0].length) : eol + text);
+}
 // Задачі у форматі плагіна Tasks: "- [ ] текст 📅 2026-12-30"
 export function tasks(text) {
   const out = [];
@@ -78,7 +84,7 @@ export function tasks(text) {
   });
   return out;
 }
-export const plain = t => t.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/, '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[\[[^\]]*\]\]/g, ' ')
+export const plain = t => t.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/, '').replace(/```[\s\S]*?```/g, ' ').replace(/%%.*?%%/g, ' ').replace(/^(\s*>\s*)+\[![\w-]+\][+-]?/gm, ' ').replace(/!\[\[[^\]]*\]\]/g, ' ')
   .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*((>\s*)*([-*+]( \[.\])?|\d+\.)(\s|$)|#{1,6}\s|>+\s?)/gm, '')
   .replace(/^\s*[|:-]+\s*$/gm, '').replace(/[*_`~=]{1,3}/g, '').replace(/\s+/g, ' ').trim();
 export const moodOf = t => { const m = /^\s*- \*\*Настрій:\*\*\s*([1-5])(?!\d)/m.exec(t); return m ? +m[1] : null; };
