@@ -249,7 +249,9 @@ export class Vault {
       if (hex) colors.push({ role: cells[0], name: cells[1] && !cells[1].startsWith('#') ? cells[1] : cells[0], light: hex[0], dark: hex[1] || '', use: cells[cells.length - 1].startsWith('#') ? '' : cells[cells.length - 1] });
     }
     for (const l of lines) { const h = /^##\s+(.+?)\s*$/.exec(l)?.[1]; if (h) { const body = this.part(f.text, h), rows = body.split('\n').filter(x => /^\s*\|/.test(x)), bare = plain(body.replace(/^\s*\|.*$/gm, '')), full = /!\[/.test(body) || rows.slice(2).some(r => /[^\s|]/.test(r)) || (bare && !/:$/.test(bare)); parts.push({ name: h, body: full ? body : '' }); } }
-    return { path: f.path, colors, parts };
+    // Файли бренду впізнаємо за назвою: banner, logo, watermark
+    const pics = [...f.text.matchAll(/!\[\[([^\]|#]+)/g)].map(m => m[1].trim()), pick = re => pics.find(p => re.test(p)) || '';
+    return { path: f.path, colors, parts, slogan: /\*\*Підпис:?\*\*:?\s*(.+)/.exec(f.text)?.[1].trim() || '', files: { banner: pick(/banner|банер/i), logo: pick(/logo|лого/i), mark: pick(/watermark|водян/i) } };
   }
   // Ідея з банку стає випуском, а на її місці лишається посилання
   async startEpisode(dir, idea, from) {

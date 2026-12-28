@@ -2,9 +2,10 @@ import { PH } from './icons.js';
 import { esc, noteHref, render, renderLine, resolver } from './md.js';
 import { Session } from './gh.js';
 import { ROTATE, Vault } from './vault.js';
+import { Atlas } from './map.js';
 import { VIEWS, kindOf, pages } from './pages.js';
 import { LABELS, buildText, goodKey, parseProps, setProp, widget } from './props.js';
-import { dayKey, folder, frontmatter, title } from './util.js';
+import { dayKey, folder, frontmatter, plain, title } from './util.js';
 
 // Сторінку не можна вбудувати в чужий сайт
 if (top !== self) { document.body.textContent = ''; throw new Error('framed'); }
@@ -122,10 +123,10 @@ function side() {
   const nav = (href, i, t, on, dot) => `<a class="nav-item${on ? ' on' : ''}" href="${href}" aria-label="${t}"${on ? ' aria-current="page"' : ''}>${icon(i + (on ? '!' : ''))}<span>${t}</span>${dot ? '<span class="dot" title="Ранок ще не записано"></span>' : ''}</a>`;
   $('#side').innerHTML = `<div class="brand"><img src="logo.svg" width="32" height="32" alt=""><span class="h3 f">ArtaObsidian</span><button type="button" class="iconbtn" aria-label="Заблокувати" title="Заблокувати" ${act('lock')}>${icon('lock-simple')}</button></div>
     <button type="button" class="search" ${act('find')}>${icon('magnifying-glass', 16)}<span class="f">Пошук</span><span class="key small">Ctrl K</span></button>
-    <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done)}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar')}${nav('#/s', 'folders', 'Мої сторінки', p === 's').replace('class="nav-item', 'class="phone nav-item')}${nav('#/notes', 'notebook', 'Нотатки', p === 'notes')}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings')}</nav>
+    <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done)}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar')}${nav('#/s', 'folders', 'Мої сторінки', p === 's').replace('class="nav-item', 'class="phone nav-item')}${nav('#/notes', 'compass', 'Сховище', p === 'notes')}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings')}</nav>
     <div class="menu"><div class="tree-head"><span class="label">Мої сторінки</span>${h.profile.path ? `<a class="iconbtn" href="${noteHref(h.profile.path)}" aria-label="Змінити сторінки" title="Змінити сторінки">${icon('pencil-simple', 16)}</a>` : ''}</div>
     <div class="nav pagesnav">${secs.map(x => { const on = here === x, kind = on && p === 's' ? VIEWS[kindOf(x.icon)] : null, now = kind && split(route().arg)[1]; return `<a class="nav-item${on ? ' on' : ''}" href="${secHref(x.dir)}"${on && !now ? ' aria-current="page"' : ''}>${badge(x)}<span class="cut f">${esc(x.name)}</span></a>${kind ? `<div class="subnav">${kind.slice(1).map(([v, n]) => `<a class="nav-item proj${now === v ? ' in' : ''}" href="${secHref(x.dir, v)}">${n}</a>`).join('')}</div>` : ''}`; }).join('')}</div>
-    <div class="tree-head"><span class="label">Сховище</span><button type="button" class="iconbtn" aria-label="Нова нотатка" title="Нова нотатка" ${act('new')}>${icon('file-plus')}</button></div>
+    <div class="tree-head"><span class="label">Папки</span><button type="button" class="iconbtn" aria-label="Нова нотатка" title="Нова нотатка" ${act('new')}>${icon('file-plus')}</button></div>
     <div class="tree">${treeHtml()}</div></div>
     <a class="side-foot" href="#/settings" title="Налаштування"><div class="col f" style="gap:0"><span class="strong cut">${esc(h.profile.name || 'Мій профіль')}</span><span class="small t2 cut">${h.streak ? `${plural(h.streak, 'день', 'дні', 'днів')} поспіль у щоденнику` : 'Почни серію сьогодні'}</span></div><span class="${h.streak ? 'lime' : 't2'}">${icon('fire!')}</span></a>`;
   $('.menu').scrollTop = scroll;
@@ -144,7 +145,6 @@ function homePage() {
   const hello = hour < 5 ? 'Доброї ночі' : hour < 12 ? 'Доброго ранку' : hour < 18 ? 'Доброго дня' : 'Доброго вечора';
   const head = h.hot.length ? `Горить ${plural(h.hot.length, 'задача', 'задачі', 'задач')}` : left ? `На сьогодні ще ${plural(left, 'справа', 'справи', 'справ')}` : plan.length ? 'На сьогодні все зроблено' : hello;
   const load = (n, name, c, i) => `<div class="load${n ? '' : ' zero'}" style="--c:${c}"><div class="bars">${'<i></i>'.repeat(Math.max(1, Math.min(n, 8)))}</div><div class="row"><span style="color:${n ? c : 'var(--t2)'}">${icon(i + '!', 16)}</span><b>${n}</b><span class="t2 cut">${name}</span></div></div>`;
-  const hobbies = sections();
   const hero = `<section class="card hero"><div class="f"><div class="top"><div class="col"><span class="small t2">${hello}${h.profile.name ? `, ${esc(h.profile.name)}` : ''}. ${cap(longDate(h.today))}</span><h1>${head}</h1></div><div class="row g8 acts">${h.glovo ? btn('Сьогоднішня зміна в Glovo', 'moped', 'secondary', 'shift') : ''}${h.morning.done ? btn('Нова нотатка', 'note-pencil', 'accent', 'new') : btn('Записати ранок', 'sun-horizon', 'accent', 'tomorning')}</div></div>
     <div class="loads">${load(h.hot.length, 'Горить', 'var(--err)', 'fire')}${load(left, 'На сьогодні', 'var(--wink)', 'calendar-check')}${load(h.soon.length, 'За 7 днів', 'var(--warn)', 'clock')}${load(h.inbox.length, 'В Inbox', 'var(--info)', 'tray')}</div></div></section>`;
   const q = (id, label, body) => `<div class="q"><span class="h3" id="${id}">${esc(label)}</span>${body}</div>`;
@@ -155,9 +155,8 @@ function homePage() {
   const month = h.today.slice(0, 7), mine = h.shifts.filter(s => s.date.startsWith(month)), sum = k => mine.reduce((n, s) => n + s[k], 0), last = h.shifts.slice(0, 10).reverse(), top = Math.max(1, ...last.map(s => s.net));
   const glovo = h.shifts.length ? card('moped', `Glovo, ${MONTHS[+month.slice(5) - 1].toLowerCase()}`, `<div class="row between"><div class="col" style="gap:0"><span class="big">${money(sum('net'))}</span><span class="small t2">${mine.length ? `${plural(mine.length, 'зміна', 'зміни', 'змін')}${sum('hours') ? `, ${money(sum('net') / sum('hours'))} за годину` : ''}` : 'Цього місяця змін ще не було'}</span></div><div class="chart" style="width:45%;justify-content:flex-end">${last.map(s => `<a href="${noteHref(s.path)}" style="height:${Math.max(6, s.net / top * 100)}%" title="${shortDate(s.date)}: ${money(s.net)}" aria-label="${shortDate(s.date)}: ${money(s.net)}"></a>`).join('')}</div></div>`, `<button type="button" class="small t2" ${act('shift')}>${h.shift.exists ? 'Змінити сьогоднішню' : 'Додати зміну'}</button>`) : '';
   const filled = h.days.filter(d => d.mood).length;
-  const tiles = hobbies.length ? `<div class="hobbies">${hobbies.map(hob).join('')}</div>` : '';
   const write = `<div class="seg" role="radiogroup" aria-label="Куди записати">${[['thought', 'Думка'], ['done', 'Зроблено']].map(([k, n]) => `<button type="button" role="radio" aria-checked="${S.kind === k}" ${act('kind', k)}>${n}</button>`).join('')}</div>`;
-  return `${hero}${tiles}<div class="split"><div class="stack">${morning}
+  return `${hero}<div class="split"><div class="stack">${morning}
     ${card('calendar-check', 'Сьогодні', `${plan.length ? todos(plan) : quiet(h.note ? 'У нотатці дня ще немає справ' : 'Нотатка дня з\'явиться з першим записом')}${add}`, h.note ? `<a class="small t2" href="${noteHref(h.path)}">Щоденна нотатка</a>` : `<button type="button" class="small t2" ${act('daily')}>Створити нотатку дня</button>`)}
     <div class="cards">${card('fire', 'Горить', h.hot.length ? todos(h.hot, true) : quiet('Нічого не горить'), count(h.hot.length))}${card('clock', 'Найближчі 7 днів', h.soon.length ? todos(h.soon, true) : quiet('Дедлайнів немає. Додай дату до справи, і вона з\'явиться тут'), count(h.soon.length))}
     ${card('folder-star', 'Активні проєкти', h.projects.length ? `<div class="rows">${h.projects.map(project).join('')}</div>` : quiet('Сюди потрапляють нотатки з type: проєкт, поки їхній status не «готово» і не «пауза»'))}${card('tray', 'Inbox: розібрати', h.inbox.length ? `<div class="rows">${h.inbox.slice(0, 8).map(f => noteRow({ ...f, text: '' })).join('')}</div>` : quiet('Порожньо, усе розібрано'), count(h.inbox.length))}</div></div>
@@ -188,7 +187,6 @@ function sectionPage(full) {
   const tab = (href, name, n, on) => `<a class="tab" href="${href}"${on ? ' aria-current="page"' : ''}>${esc(name)}<span class="n">${n}</span></a>`;
   const crumbs = parts.length > 1 ? `<nav class="crumbs small" aria-label="Шлях">${parts.map((p, i) => i === parts.length - 1 ? `<span>${esc(clean(p))}</span>` : `<a class="t2" href="${secHref([root, ...parts.slice(0, i + 1)].join('/'))}">${esc(clean(p))}</a>${icon('caret-right', 12)}`).join('')}</nav>` : '';
   const dirs = (arg === root ? [] : now.dirs).concat(arg === root ? top.dirs : []);
-  const note = n => `<a class="card know" href="${noteHref(n.path)}"><span class="row between"><span class="h3 cut2">${esc(title(n.path))}</span>${n.status ? `<span class="n">${esc(n.status)}</span>` : ''}</span>${n.text ? `<span class="small t2 cut3">${esc(n.text)}</span>` : ''}${n.heads.length ? `<span class="heads">${n.heads.slice(0, 4).map(h => `<span class="cut">${esc(h)}</span>`).join('')}${n.heads.length > 4 ? `<span>ще ${n.heads.length - 4}</span>` : ''}</span>` : ''}<span class="small t2 foot">${n.at ? `Змінено ${ago(n.at)}` : ''}</span></a>`;
   return `<header class="row between g24 head"><div class="row f" style="gap:16px">${sec ? badge(sec, 'hi big') : ''}<div class="col f" style="gap:0"><h1 class="display">${esc(sec?.name || clean(root))}</h1><span class="t2">${plural(top.total, 'нотатка', 'нотатки', 'нотаток')}${top.todo.length ? `, ${plural(top.todo.length, 'відкрита задача', 'відкриті задачі', 'відкритих задач')}` : ''}</span></div></div><div class="row g8 acts">${glovo ? btn('Сьогоднішня зміна в Glovo', 'moped', 'secondary', 'shift') : ''}${kind === 'sport' ? btn('Записати тренування', 'timer', 'secondary', 'training', root) : ''}${btn('Нова нотатка', 'note-pencil', 'accent', 'new')}</div></header>
     ${views ? `<nav class="tabs" aria-label="Сторінки розділу">${views.map(([v, n]) => `<a class="tab" href="${secHref(root, v)}"${(files ? v === 'notes' : v === view) ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>` : ''}
     ${!files ? P()[kind](root, views.some(([v]) => v === view) ? view : '') : `${top.dirs.length ? `<nav class="tabs" aria-label="Підпапки">${tab(secHref(root), 'Усе', top.total, arg === root)}${top.dirs.map(d => tab(secHref(d.path), clean(d.name), d.n, parts[0] === d.name)).join('')}</nav>` : ''}${crumbs}
@@ -196,12 +194,47 @@ function sectionPage(full) {
     ${now.notes.length ? `<div class="shelf">${now.notes.map(note).join('')}</div>` : dirs.length ? '' : `<section class="card empty">${icon('note-pencil', 28)}<span>Тут ще порожньо. Створи першу нотатку, наприклад із шаблону.</span></section>`}
     ${now.todo.length ? card('calendar-check', 'Що далі', todos(now.todo.slice(0, 12), true) + (now.todo.length > 12 ? `<span class="small t2">і ще ${now.todo.length - 12}</span>` : ''), count(now.todo.length)) : ''}`}`;
 }
-function notesPage() {
-  const groups = new Map();
-  for (const f of [...S.tree.files].sort((a, b) => a.path.localeCompare(b.path, 'uk', { numeric: true }))) { const k = folder(f.path); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f.path); }
-  return `<header class="row between g24 head"><div class="col f"><h1 class="display">Нотатки</h1><span class="t2">${plural(S.tree.files.length, 'нотатка', 'нотатки', 'нотаток')} у сховищі</span></div>${btn('Нова нотатка', 'note-pencil', 'accent', 'new')}</header>
+// Перша картинка нотатки стає її обкладинкою
+const picture = p => { for (const m of V.files.get(p).text.matchAll(/!\[\[([^\]|#]+)/g)) { const f = S.find(m[1], p); if (f && V.images.has(f)) return f; } return ''; };
+const cover = p => { const f = picture(p); return f ? `<img class="thumb" data-img="${esc(f)}" alt="">` : ''; };
+const note = n => `<a class="card know" href="${noteHref(n.path)}">${cover(n.path)}<span class="row between"><span class="h3 cut2">${esc(title(n.path))}</span>${n.status ? `<span class="n">${esc(n.status)}</span>` : ''}</span>${n.text ? `<span class="small t2 cut3">${esc(n.text)}</span>` : ''}${n.heads.length ? `<span class="heads">${n.heads.slice(0, 4).map(h => `<span class="cut">${esc(h)}</span>`).join('')}${n.heads.length > 4 ? `<span>ще ${n.heads.length - 4}</span>` : ''}</span>` : ''}<span class="small t2 foot">${n.at ? `Змінено ${ago(n.at)}` : ''}</span></a>`;
+const vaultHref = dir => '#/notes' + (dir ? '/' + encodeURIComponent(dir) : '');
+const dirIcon = path => { const x = sections().find(x => x.dir === path); return x && HOBBY[x.icon] ? HOBBY[x.icon] + '!' : 'folder!'; };
+const line = (p, right) => `<a class="item" href="${noteHref(p)}">${icon('note')}<span class="col f" style="gap:0"><span class="strong cut">${esc(title(p))}</span><span class="small t2 cut">${esc(folder(p).split('/').map(clean).join(' / ') || 'Корінь сховища')}</span></span>${right ? `<span class="small t2" style="flex:none">${right}</span>` : ''}</a>`;
+const atlas = () => { if (S.atlasRev !== V.rev) { S.atlas = new Atlas(V.notes(), S.find); S.atlasRev = V.rev; } return S.atlas; };
+const links = n => plural(n, "зв'язок", "зв'язки", "зв'язків");
+function vaultPanel(dir) {
+  const d = atlas().dirs.get(dir);
+  return `<div class="col" style="gap:0"><h2 class="h3">${dir ? esc(clean(d.name)) : 'Папки'}</h2><span class="small t2">${plural(d.total, 'нотатка', 'нотатки', 'нотаток')}</span></div>
+    ${d.dirs.length ? `<div class="rows">${d.dirs.map(x => `<a class="item" href="${vaultHref(x.path)}">${icon(dirIcon(x.path))}<span class="f cut strong">${esc(clean(x.name))}</span><span class="small t2">${x.total}</span></a>`).join('')}</div>` : `<span class="t2">Підпапок тут немає, самі нотатки. Наведи на крапку, щоб зазирнути в неї.</span>`}`;
+}
+function peek(p) {
+  const near = [...atlas().links.get(p)], text = plain(V.files.get(p).text).slice(0, 260), at = V.dates.get(p);
+  return `${cover(p)}<div class="col"><a class="h3" href="${noteHref(p)}">${esc(title(p))}</a><span class="small t2">${esc(folder(p).split('/').map(clean).join(' / ') || 'Корінь сховища')}${at ? `, змінено ${ago(at)}` : ''}</span></div>${text ? `<span class="t2 cut6">${esc(text)}</span>` : ''}
+    ${near.length ? `<div class="col g8"><span class="small t2">${links(near.length)}</span><div class="heads">${near.slice(0, 6).map(x => `<a href="${noteHref(x)}" class="cut">${esc(title(x))}</a>`).join('')}${near.length > 6 ? `<span>ще ${near.length - 6}</span>` : ''}</div></div>` : ''}<a class="btn secondary" href="${noteHref(p)}">Відкрити нотатку</a>`;
+}
+function notesPage(dir) {
+  const a = atlas(), d = a.dirs.get(dir);
+  if (!d) return `<div class="card empty">${icon('folder', 28)}<span>Такої папки немає. Можливо, її перейменовано.</span><a class="linkbtn" href="#/notes">До всього сховища</a></div>`;
+  const parts = dir.split('/').filter(Boolean), diary = new Set([...a.notes.keys()].filter(p => /\d{4}-\d\d-\d\d/.test(title(p))));
+  const free = [...a.notes.keys()].filter(p => !diary.has(p) && !/^(профіль|дашборд|розділ)$/.test(frontmatter(V.files.get(p).text).type || '')), rank = free.filter(p => a.links.get(p).size).sort((x, y) => a.links.get(y).size - a.links.get(x).size), alone = free.filter(p => !a.links.get(p).size && plain(V.files.get(p).text).length > 60);
+  const day = Math.floor(Date.now() / 864e5), some = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[(day * n + i) % l.length]);
+  const inside = dir ? V.shelf(dir).notes : [];
+  return `<header class="row between g24 head"><div class="col f"><h1 class="display">${dir ? esc(clean(d.name)) : 'Сховище'}</h1><nav class="crumbs t2" aria-label="Шлях">${dir ? `<a href="#/notes">Сховище</a>${parts.map((p, i) => `${icon('caret-right', 12)}${i === parts.length - 1 ? `<span>${esc(clean(p))}</span>` : `<a href="${vaultHref(parts.slice(0, i + 1).join('/'))}">${esc(clean(p))}</a>`}`).join('')}` : `<span>${plural(d.total, 'нотатка', 'нотатки', 'нотаток')}, ${links([...a.links.values()].reduce((n, x) => n + x.size, 0) / 2)} між ними</span>`}</nav></div><div class="row g8 acts">${btn('Навмання', 'dice-five', 'secondary', 'dice', dir)}${btn('Нова нотатка', 'note-pencil', 'accent', 'new')}</div></header>
     <button type="button" class="search phone" ${act('find')}>${icon('magnifying-glass', 16)}<span class="f">Пошук</span></button>
-    ${[...groups].map(([k, l]) => card('folder', esc(k ? k.replaceAll('/', ' / ') : 'Корінь сховища'), `<div class="rows">${l.map(p => `<a class="item" href="${noteHref(p)}">${icon('note')}<span class="f cut strong">${esc(title(p))}</span><span class="small t2" style="flex:none">${ago(V.dates.get(p))}</span></a>`).join('')}</div>`, count(l.length))).join('') || `<section class="card empty">${icon('notebook', 28)}<span>У сховищі ще немає нотаток</span></section>`}`;
+    <section class="atlas"><div class="sea" id="map" data-at="${esc(dir)}"></div><aside class="peek" id="peek">${vaultPanel(dir)}</aside></section>
+    <div class="key-map small t2"><span><i class="hot"></i>Змінено за тиждень</span><span><i class="big"></i>Більша крапка має більше зв'язків</span></div>
+    ${dir ? (inside.length ? `<div class="shelf">${inside.map(note).join('')}</div>` : '') : `<div class="three">
+      ${rank.length ? card('graph', 'На цьому все тримається', `<span class="small t2">Нотатки, з якими пов'язано найбільше інших</span><div class="rows">${rank.slice(0, 4).map(p => line(p, a.links.get(p).size)).join('')}</div>`) : ''}
+      ${alone.length ? card('link', 'Ще ні з чим не пов\'язані', `<span class="small t2">Додай у них посилання [[…]], і на мапі з'являться лінії</span><div class="rows">${some(alone, 4).map(p => line(p)).join('')}</div>`, count(alone.length)) : ''}
+      ${S.home.recent.length ? card('clock', 'Нещодавно змінені', `<span class="small t2">Те, над чим була робота останнім часом</span><div class="rows">${S.home.recent.slice(0, 4).map(n => line(n.path, ago(n.at))).join('')}</div>`) : ''}</div>`}`;
+}
+function drawMap() {
+  const el = $('#map');
+  if (!el) { S.mapAt = undefined; return; }
+  const at = el.dataset.at, week = Date.now() - 7 * 864e5;
+  atlas().mount(el, { at, from: S.mapAt, name: clean, title, href: vaultHref, hot: p => V.dates.get(p) > week, pick: p => { $('#peek').innerHTML = peek(p); pictures($('#peek')); } });
+  S.mapAt = at;
 }
 async function notePage(p) {
   const n = V.files.get(p);
@@ -235,13 +268,16 @@ async function show() {
   if (!V) return;
   const my = ++turn, { page, arg } = route();
   index();
-  const html = page === 'calendar' ? calendarPage() : page === 'notes' ? notesPage() : page === 's' ? sectionPage(arg) : page === 'n' ? await notePage(arg) : page === 'settings' ? await settingsPage() : homePage();
+  const html = page === 'calendar' ? calendarPage() : page === 'notes' ? notesPage(arg) : page === 's' ? sectionPage(arg) : page === 'n' ? await notePage(arg) : page === 'settings' ? await settingsPage() : homePage();
   if (my !== turn || !V) return;
   $('#main').innerHTML = html;
   document.title = page === 'n' ? `${title(arg)} · ArtaObsidian` : 'ArtaObsidian';
   side();
   document.querySelectorAll('textarea.input:not(.editor)').forEach(grow);
-  document.querySelectorAll('img[data-img]').forEach(async el => {
+  drawMap(); pictures(document);
+}
+function pictures(root) {
+  root.querySelectorAll('img[data-img]').forEach(async el => {
     const p = el.dataset.img;
     if (!S.imgs.has(p)) S.imgs.set(p, V.image(p).catch(() => null));
     const u = await S.imgs.get(p);
@@ -406,6 +442,7 @@ async function saveNote() {
   }
 }
 const A = {
+  dice: dir => { const all = [...atlas().notes.keys()].filter(p => (!dir || p.startsWith(dir + '/')) && plain(V.files.get(p).text).length > 40), l = all.filter(p => p !== S.diced); if (!all.length) return toast('Тут ще немає нотаток'); const p = (l.length ? l : all)[Math.floor(Math.random() * (l.length || all.length))]; S.diced = p; go(noteHref(p)); },
   find: id => openFind(id || ''), new: () => openNew(), create: id => openNew(id), close: closeModal, lock: async () => { await keepDraft(); await lock(); },
   reset: () => modal(`<h2 class="h2">Від'єднати цей пристрій?</h2><p class="t2">Токен, чернетки й копія нотаток зникнуть із цього браузера. Нотатки на GitHub залишаться. Щоб увійти знову, знадобиться токен.</p><div class="row g8" style="justify-content:flex-end">${btn('Скасувати', '', 'secondary', 'close')}${btn('Від\'єднати', 'sign-out', 'accent', 'reset-ok')}</div>`),
   'reset-ok': async () => { await Session.forget(); V = null; S = fresh(); await door('connect'); },
@@ -528,6 +565,8 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('hashchange', async () => { if (!V) return; if (S.edit && S.edit.path !== route().arg) { await keepDraft(); S.edit = null; } S.month = null; await show(); scrollTo(0, 0); });
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => V && touch(), { passive: true });
+
+let sizing; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { const m = $('#map'); if (m && V && m.clientWidth !== +m.firstElementChild?.getAttribute('width')) drawMap(); }, 150); });
 
 // Підхоплюємо зміни з Obsidian, але не перемальовуємо сторінку під час набору
 let checking = false;
