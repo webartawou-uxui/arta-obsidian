@@ -1,6 +1,6 @@
 // Сховище Obsidian у приватному репозиторії: читання, запис і все, що показує дашборд
 import { ApiError, b64, unb64 } from './gh.js';
-import { addTo, dayKey, folder, formatDate, fromKey, frontmatter, item, moodOf, pad, plain, section, setFront, shift, tasks, title } from './util.js';
+import { addTo, dayKey, folder, formatDate, fromKey, frontmatter, item, moodOf, pad, plain, section, setFront, shift, tasks, title, monday, weekId } from './util.js';
 
 const IMG = /\.(png|jpe?g|gif|webp|svg|avif)$/i, SETTINGS = '.arta/settings.json';
 export const ROTATE = ['Що вчора вийшло добре?', 'Що сьогодні може завадити і як це обійти?', 'Що нового стало відомо за вчора?', 'За що сьогодні хочеться подякувати?', 'Яка думка зараз крутиться в голові?', 'Що приємного можна зробити сьогодні для себе?', 'Яку ідею шкода було б забути?'];
@@ -315,7 +315,7 @@ export class Vault {
       const m = re.exec(old);
       if (!m) throw new ApiError(400, 'Тут немає задачі');
       if (m[4].includes('🔁')) throw new ApiError(400, 'Повторювану задачу краще закрити в Obsidian, щоб створилася наступна');
-      const close = /[ /]/.test(m[2]), rest = m[4].replace(/\s*✅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u, '');
+      const close = /[ /]/.test(m[2]), rest = m[4].replace(/\s*[✅❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u, '');
       lines[line] = `${m[1]}${close ? 'x' : ' '}${m[3]}${rest}${close ? ` ✅ ${dayKey(new Date())}` : ''}${m[5]}`;
       return lines.join('\n');
     });
@@ -324,6 +324,102 @@ export class Vault {
   // ---------- Огляди ----------
   get service() { return (this.daily?.template || '').split('/').slice(0, -1)[0] || null; }
   notes() { const s = this.service; return [...this.files.values()].filter(f => !s || !f.path.startsWith(s + '/')); }
+  // ---------- Тиждень ----------
+  week(from) {
+    const days = Array.from({ length: 7 }, (_, i) => shift(from, i)), to = days[6], today = dayKey(new Date()), inWeek = d => d >= from && d <= to;
+    const notes = days.map(k => ({ key: k, f: this.files.get(this.dailyPath(k)) })), done = new Map(), all = this.notes(), dailies = new Set(notes.filter(n => n.f).map(n => n.f.path));
+    for (const { key, f } of notes) if (f) for (const t of tasks(f.text)) if (t.done && !t.dropped) done.set(t.text, { text: t.text, path: f.path, key });
+    for (const f of all) if (!dailies.has(f.path)) f.text.split(/\r?\n/).forEach(l => { const d = /^\s*(?:>\s*)*[-*+]\s+\[x\].*✅\uFE0F?\s*(\d{4}-\d\d-\d\d)/iu.exec(l)?.[1]; if (d && inWeek(d)) { const t = tasks(l)[0]; if (t && !done.has(t.text)) done.set(t.text, { text: t.text, path: f.path, key: d }); } });
+    const sum = (a, b) => { const l = this.shifts().filter(s => s.date >= a && s.date <= b), n = k => l.reduce((x, s) => x + s[k], 0); return { count: l.length, net: n('net'), hours: n('hours') }; };
+    const last = [...notes].reverse().find(n => n.f), stuck = last ? tasks(last.f.text).filter(t => !t.done).map(t => ({ ...t, days: this.carried(t.text, last.key) })).filter(t => t.days > 2) : [];
+    const goals = [], add = t => { if (t && goals.length < 3 && !goals.includes(t)) goals.push(t); };
+    stuck.slice(0, 1).forEach(t => add(t.text.replaceAll('**', '')));
+    for (const f of all) { const fm = frontmatter(f.text); if (goals.length < 3 && /^(про[єе]кт|випуск)$/i.test(fm.type) && fm.status && !DONE_STATUS.test(fm.status)) { const t = tasks(f.text).find(t => !t.done); if (t) add(`${t.text.replaceAll('**', '').replace(/\.$/, '')} ([[${title(f.path)}]])`); } }
+    const saved = all.find(f => { const fm = frontmatter(f.text); return fm.type === 'тижневий-огляд' && fm.week === weekId(from); });
+    const told = notes.flatMap(({ key, f }) => { const t = f && plain(this.part(f.text, DONE)); return t ? [{ key, text: t.slice(0, 220), path: f.path }] : []; });
+    return { from, to, id: weekId(from), days: days.map(k => this.info(k)), done: [...done.values()], glovo: sum(from, to), stuckPath: last?.f.path || '', before: sum(shift(from, -7), shift(from, -1)), stuck, goals, saved: saved?.path || '', told, over: to < today, now: inWeek(today), sport: all.filter(f => { const fm = frontmatter(f.text); return fm.type === 'тренування' && inWeek(String(fm.date).slice(0, 10)); }).length };
+  }
+  shifts() {
+    return this.notes().map(f => ({ f, fm: f.text.startsWith('---') ? frontmatter(f.text) : {} })).filter(x => x.fm.type === 'glovo-зміна' && /^\d{4}-\d\d-\d\d/.test(x.fm.date)).map(({ fm }) => { const n = k => parseFloat(fm[k]) || 0; return { date: fm.date.slice(0, 10), hours: n('hours'), net: n('income') + n('tips') + n('bonus') - n('expenses') }; });
+  }
+  async saveWeek(from, { good, bad, goals, facts }) {
+    const id = weekId(from), to = shift(from, 6), dir = folder(this.dailyPath(from)), path = `${dir ? dir + '/' : ''}Тижні/Тижневий огляд_${id}.md`, tpl = this.templates().map(p => this.files.get(p)).find(f => frontmatter(f.text).type === 'тижневий-огляд');
+    let t = setFront(this.fill(tpl?.text.replace(/\r/g, '') || '---\ntype: тижневий-огляд\n---\n## Тиждень у цифрах\n## Що вдалося\n## Що не вийшло і чому\n', path), { type: 'тижневий-огляд', week: id, date: to });
+    const plan = '3 цілі на наступний тиждень', s = section(t.split('\n'), plan);
+    if (s && goals.length) { const l = t.split('\n'); t = [...l.slice(0, s[0] + 1), ...l.slice(s[0] + 1, s[1]).filter(x => !/^\s*- \[ \]\s*$/.test(x)), ...l.slice(s[1])].join('\n'); }
+    t = addTo(t, 'Тиждень у цифрах', facts.map(x => `- ${x}`));
+    if (good.trim()) t = addTo(t, 'Що вдалося', [item('', good)]);
+    if (bad.trim()) t = addTo(t, 'Що не вийшло і чому', [item('', bad)]);
+    if (goals.length) t = addTo(t, plan, goals.map(g => `- [ ] ${g.replace(/\s+/g, ' ')} 📅 ${shift(to, 7)}`));
+    return this.save(path, t);
+  }
+
+  // ---------- Справа, що застрягла ----------
+  // Стару справу закриваємо позначкою [-], тож плагін більше не переносить її на завтра
+  dropTask(path, line, was, step) {
+    return this.change(path, step ? 'крок у' : 'задача в', t => {
+      const lines = (t ?? '').split('\n'), at = lines[line]?.replace(/\r$/, '') === was ? line : -1;
+      if (at < 0) throw new ApiError(410, 'Нотатка щойно змінилася. Онови сторінку й спробуй ще раз.');
+      const cr = lines[at].endsWith('\r') ? '\r' : '';
+      lines[at] = `${was.replace(/\[[ /]\]/, '[-]')} ❌ ${dayKey(new Date())}${cr}`;
+      if (step) lines.splice(at + 1, 0, `${/^\s*/.exec(was)[0]}- [ ] ${step.replace(/\s+/g, ' ').trim()}${cr}`);
+      return lines.join('\n');
+    });
+  }
+
+  // ---------- З чим зв'язати нотатку ----------
+  words() {
+    if (this.bag?.rev === this.rev) return this.bag;
+    const all = this.notes().filter(f => !this.diary(f.path) && !['розділ', 'glovo-зміна', 'профіль', 'тренування', 'тижневий-огляд'].includes(frontmatter(f.text).type) && !/^\s*$/.test(folder(f.path))), df = new Map(), docs = new Map();
+    for (const f of all) {
+      const tf = new Map();
+      for (const w of (title(f.path) + ' ' + title(f.path) + ' ' + plain(f.text.replace(/https?:\S+/g, ' '))).toLowerCase().match(/[\p{L}’']{4,}/gu) || []) { const k = w.slice(0, 5), x = tf.get(k) || { n: 0, w }; x.n++; if (w.length < x.w.length) x.w = w; tf.set(k, x); }
+      docs.set(f.path, tf);
+      for (const k of tf.keys()) df.set(k, (df.get(k) || 0) + 1);
+    }
+    const N = docs.size;
+    for (const tf of docs.values()) { let len = 0; for (const [k, x] of tf) { x.v = df.get(k) < 2 ? 0 : (1 + Math.log(x.n)) * Math.log(N / df.get(k)); len += ((1 + Math.log(x.n)) * Math.log(N / df.get(k))) ** 2; } len = Math.sqrt(len) || 1; for (const x of tf.values()) x.v /= len; }
+    return this.bag = { rev: this.rev, docs, df };
+  }
+  diary(path) { const dir = folder(this.dailyPath('2000-01-01')); return !!dir && path.startsWith(dir + '/'); }
+  // Згадку назви можна зробити посиланням прямо в тексті
+  mention(text, name) {
+    if (name.length < 4) return null;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(${/\p{L}{5}$/u.test(name) ? '\\p{Ll}{0,3}' : ''})(?![\\p{L}\\p{N}_])`, 'iu'), lines = text.split('\n');
+    let fence = false, front = /^\uFEFF?---\r?$/.test(lines[0]);
+    for (let i = 0; i < lines.length; i++) {
+      if (front) { if (i && /^---\r?$/.test(lines[i])) front = false; continue; }
+      if (/^\s*(>\s*)*(```|~~~)/.test(lines[i])) { fence = !fence; continue; }
+      if (fence || /^\s*(#|\||>\s*\[!)/.test(lines[i])) continue;
+      const free = lines[i].replace(/`[^`]*`|!?\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|https?:\S+/g, x => '\u0000'.repeat(x.length)), m = re.exec(free);
+      if (m) return { line: i, at: m.index, len: m[0].length, text: m[0] };
+    }
+    return null;
+  }
+  related(path, find) {
+    const f = this.files.get(path), near = new Set(this.backlinks(path)), { docs, df } = this.words(), rare = k => df.get(k) <= Math.max(3, docs.size * .12), mine = docs.get(path), out = [];
+    for (const m of f.text.matchAll(/\[\[([^\]|#^]+)/g)) near.add(find(m[1].replace(/\\$/, ''), path));
+    for (const [p, tf] of docs) {
+      if (p === path || near.has(p)) continue;
+      const hit = this.mention(f.text, title(p));
+      if (hit) { out.push({ path: p, score: 2, said: hit.text }); continue; }
+      if (!mine) continue;
+      const both = []; let score = 0;
+      for (const [k, x] of mine) { const y = tf.get(k); if (y) { score += x.v * y.v; if (rare(k)) both.push([x.v * y.v, x.w]); } }
+      if (score > .2 && both.length) out.push({ path: p, score, shared: both.sort((a, b) => b[0] - a[0]).slice(0, 3).map(b => b[1]) });
+    }
+    return out.sort((a, b) => b.score - a.score).slice(0, 3);
+  }
+  linkTo(path, to) {
+    const name = title(to), same = [...this.files.keys()].filter(p => title(p).toLowerCase() === name.toLowerCase()).length > 1, target = same ? to.replace(/\.md$/, '') : name;
+    return this.change(path, "зв'язок у", t => {
+      const hit = this.mention(t ?? '', name);
+      if (!hit) return addTo(t ?? '', "Пов'язане", [`- [[${target}${same ? '|' + name : ''}]]`]);
+      const lines = t.split('\n'), l = lines[hit.line];
+      lines[hit.line] = `${l.slice(0, hit.at)}[[${target}${hit.text === target ? '' : '|' + hit.text}]]${l.slice(hit.at + hit.len)}`;
+      return lines.join('\n');
+    });
+  }
   info(key) {
     const path = this.dailyPath(key), f = this.files.get(path);
     if (!f) return { key, path, exists: false, mood: null, text: '' };
@@ -350,7 +446,7 @@ export class Vault {
     shifts.sort((a, b) => b.date.localeCompare(a.date));
     const note = this.files.get(this.dailyPath(today)) || null;
     return {
-      today, note, path: this.dailyPath(today), morning: this.morning(), streak, plan: note ? tasks(note.text).map(t => ({ ...t, days: t.done ? 0 : this.carried(t.text, today) })) : [], shift: this.shiftNote(today), glovo: shifts.length > 0 || [...this.files.values()].some(f => /^type:\s*glovo-зміна\s*$/m.test(f.text.slice(0, 400))), profile: this.profile(),
+      today, note, path: this.dailyPath(today), morning: this.morning(), streak, plan: note ? tasks(note.text).filter(t => !t.dropped).map(t => ({ ...t, days: t.done ? 0 : this.carried(t.text, today) })) : [], shift: this.shiftNote(today), glovo: shifts.length > 0 || [...this.files.values()].some(f => /^type:\s*glovo-зміна\s*$/m.test(f.text.slice(0, 400))), profile: this.profile(),
       hot: open.filter(t => t.due <= today).sort(byDue), soon: open.filter(t => t.due > today && t.due <= week).sort(byDue),
       projects: projects.sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9')), inboxDir, inbox: inboxDir ? all.filter(f => f.path.startsWith(inboxDir + '/')).map(brief) : [],
       recent: recent.slice(0, 6).map(brief), remember: old.length ? brief(old[seed * 7 % old.length]) : null, days: Array.from({ length: 30 }, (_, i) => this.info(shift(today, i - 29))), shifts,

@@ -80,7 +80,7 @@ export function tasks(text) {
     if (!m) return;
     const due = /📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u.exec(m[2])?.[1] || null;
     const clean = m[2].replace(/(📅|✅|⏳|🛫|➕|❌)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu, '').replace(/[🔺⏫🔼🔽⏬]\uFE0F?/gu, '').replace(/🔁[^📅✅⏳🛫➕]*/gu, '').trim();
-    out.push({ line, done: !/[ /]/.test(m[1]), text: clean, due, repeat: m[2].includes('🔁'), hot: /[🔺⏫]/u.test(m[2]) });
+    out.push({ line, done: !/[ /]/.test(m[1]), dropped: m[1] === '-', text: clean, due, repeat: m[2].includes('🔁'), hot: /[🔺⏫]/u.test(m[2]) });
   });
   return out;
 }
@@ -90,3 +90,7 @@ export const plain = t => t.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/,
 export const moodOf = t => { const m = /^\s*- \*\*Настрій:\*\*\s*([1-5])(?!\d)/m.exec(t); return m ? +m[1] : null; };
 export const title = p => p.replace(/\.md$/, '').split('/').pop();
 export const folder = p => p.split('/').slice(0, -1).join('/');
+
+// Номер тижня за ISO: тиждень належить року, у якому його четвер
+export const monday = k => shift(k, -((fromKey(k).getDay() + 6) % 7));
+export function weekId(k) { const t = fromKey(shift(monday(k), 3)), first = new Date(t.getFullYear(), 0, 1, 12); return `${t.getFullYear()}-W${pad(1 + Math.floor(Math.round((t - first) / 864e5) / 7))}`; }
