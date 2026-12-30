@@ -167,7 +167,7 @@ function side() {
   const name = here?.name || { home: 'Дашборд', calendar: 'Календар', week: 'Підсумок тижня', settings: 'Налаштування', s: 'Мої сторінки' }[p] || 'Сховище', week = h.days.slice(-7);
   $('#side').innerHTML = `<div class="rail"><a class="logo" href="#/" aria-label="ArtaObsidian, на дашборд"><img src="logo.svg" width="32" height="32" alt=""></a>
       <button type="button" class="iconbtn unfold" aria-label="Показати панель" data-tip="Показати панель" ${act('panel')}>${icon('sidebar-simple')}</button>
-      <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done)}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar' || p === 'week')}${nav('#/s', 'folders', 'Мої сторінки', p === 's', false, 'phone')}${nav('#/notes', 'compass', 'Сховище', p === 'notes' || p === 'n' && !here)}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings', false, 'phone')}</nav>
+      <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done && !evening())}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar' || p === 'week')}${nav('#/s', 'folders', 'Мої сторінки', p === 's', false, 'phone')}${nav('#/notes', 'compass', 'Сховище', p === 'notes' || p === 'n' && !here)}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings', false, 'phone')}</nav>
       <nav class="nav railpages" aria-label="Мої сторінки">${secs.map(x => `<a class="nav-item${x === here ? ' on' : ''}" href="${secHref(x.dir)}" aria-label="${esc(x.name)}" data-tip="${esc(x.name)}"${x === here ? ' aria-current="page"' : ''}>${HOBBY[x.icon] ? icon(HOBBY[x.icon] + (x === here ? '!' : '')) : esc(x.icon)}</a>`).join('')}</nav>
       <div class="nav railend">${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings')}<button type="button" class="nav-item" aria-label="Заблокувати" data-tip="Заблокувати" ${act('lock')}>${icon('lock-simple')}</button></div></div>
     <div class="pane"><div class="pane-head"><span class="h3 f cut">${esc(name)}</span>${here && h.profile.path && p === 's' ? `<a class="iconbtn" href="${noteHref(h.profile.path)}" aria-label="Змінити сторінки" title="Змінити сторінки">${icon('pencil-simple', 16)}</a>` : ''}<button type="button" class="iconbtn" aria-label="Сховати панель" title="Сховати панель (Ctrl+\\)" ${act('panel')}>${icon('caret-double-left', 16)}</button></div>
@@ -186,16 +186,42 @@ const noteRow = (f, i = 'note') => `<a class="item" href="${noteHref(f.path)}">$
 const stuckBtns = (t, path) => `<span class="row g8 stuck"><button type="button" class="pill" ${act('step', JSON.stringify([path, t.line]))}>${icon('scissors', 16)}Розбити</button><button type="button" class="pill" ${act('letgo', JSON.stringify([path, t.line]))}>${icon('feather', 16)}Відпустити</button></span>`;
 const todo = (t, path, from) => `<div class="todo${t.done ? ' done' : ''}"><button type="button" class="check" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.text)}" ${act('toggle', JSON.stringify([path, t.line]))}>${t.done ? icon('check', 12) : ''}</button><span class="col f" style="gap:0"><span class="tx">${renderLine(t.text, S.find)}</span>${from ? `<a class="small t2 cut" href="${noteHref(path)}">${esc(title(path))}</a>` : ''}${t.days > 2 ? `<span class="small warn">${plural(t.days, 'день', 'дні', 'днів')} переноситься</span>${t.repeat ? '' : stuckBtns(t, path)}` : ''}</span>${t.due ? `<span class="small due ${t.due < S.home.today && !t.done ? 'late' : 't2'}">${when(t.due)}</span>` : ''}</div>`;
 const todos = (l, from) => `<div class="todos">${l.map(t => todo(t, t.path, from)).join('')}</div>`;
+// ---------- Живий блок угорі: вдень одна справа, увечері закриття дня ----------
+const evening = () => { const n = new Date().getHours(), t = dayKey(new Date()), late = n < 4; if (n >= 18 || late || S.eve?.early) { const e = V.evening(late ? shift(t, -1) : t); if (!late || e.exists) return e; } return null; };
+// Кожен закритий день запалює зірку кольору настрою
+function sky(days) {
+  const at = days.map((d, i) => { const r = Math.sin(+d.key.replaceAll('-', '') * 12.9898) * 43758.5453; return [10 + i * 10.3, 14 + (r - Math.floor(r)) * 68]; }), lit = days.map((d, i) => d.closed ? i : -1).filter(i => i >= 0);
+  return `<svg class="nightsky" viewBox="0 0 320 96" role="img" aria-label="Закрито ${plural(lit.length, 'день', 'дні', 'днів')} із 30"><polyline points="${lit.map(i => at[i].map(n => n.toFixed(1)).join()).join(' ')}"/>${days.map((d, i) => { const c = `<circle cx="${at[i][0].toFixed(1)}" cy="${at[i][1].toFixed(1)}" r="${d.closed ? 4 : 1.5}"${d.closed ? ` class="lit m${d.mood || 3}${i === days.length - 1 ? ' new' : ''}"` : ''}/>`; return d.closed ? `<a href="${noteHref(d.path)}"><title>${esc(longDate(d.key))}</title>${c}</a>` : c; }).join('')}</svg>`;
+}
+function liveCard(e, plan) {
+  if (!e) {
+    const l = plan.filter(t => !t.done && !t.repeat && !(t.due > S.home.today)), t = l[(S.pick || 0) % (l.length || 1)], mail = V.evening(shift(S.home.today, -1)).letter, opened = kept('letter') === S.home.today, moon = `<button type="button" class="iconbtn" aria-label="Закрити день раніше" title="Закрити день раніше" ${act('early')}>${icon('moon-stars', 18)}</button>`;
+    if (mail && !(opened && !S.letter)) return S.letter ? `<section class="card live"><div class="row">${icon('envelope-open')}<h2 class="h3 f">Лист від тебе вчорашнього</h2></div><p class="letter">${esc(mail)}</p><div class="row">${btn('Прочитано', 'check', 'secondary', 'readmail')}</div></section>`
+      : `<section class="card live"><div class="row">${icon('envelope-simple')}<h2 class="h3 f">Тобі лист</h2></div><p class="lead">Він від тебе вчорашнього. Відкриєш?</p><div class="row">${btn('Відкрити', 'envelope-open', 'accent', 'openmail')}</div></section>`;
+    return `<section class="card live"><div class="row">${icon('target')}<h2 class="h3 f">Зараз лише одна справа</h2>${moon}</div>${t ? `<p class="lead">${renderLine(t.text, S.find)}</p><div class="row g8">${btn('Зроблено', 'check', 'secondary', 'toggle', JSON.stringify([t.path, t.line]))}${l.length > 1 ? btn('Інша', 'shuffle', 'secondary', 'other') : ''}</div>`
+      : `<p class="lead">${plan.length ? 'Усе зроблено. Можна погортати старе' : 'Список на сьогодні порожній'}</p><div class="row g8">${plan.length ? '' : btn('Додати справу', 'plus', 'secondary', 'quick', 'task')}${btn('Випадкова нотатка', 'dice-five', 'secondary', 'dice', '')}</div>`}</section>`;
+  }
+  const s = S.eve ||= {}; if (s.key !== e.key) Object.assign(s, { key: e.key, step: 0, mood: 0, thanks: '', main: '', letter: '', later: [] });
+  if (e.closed) return `<section class="card live night"><div class="row">${icon('moon-stars!')}<h2 class="h3 f">День закрито</h2></div>${sky(Array.from({ length: 30 }, (_, i) => V.info(shift(e.key, i - 29))))}<div class="col" style="gap:4px">${e.next ? `<span>Завтра головне: ${esc(plain(e.next))}</span>` : ''}<span class="small t2">${e.letter ? 'Лист чекатиме на тебе завтра' : 'Кожен закритий день запалює тут зірку'}</span></div></section>`;
+  const left = e.open.filter(t => !s.later.includes(t.text)), t = left[0], step = Math.max(s.step, t ? 0 : 1), id = t && JSON.stringify([t.path, t.line]);
+  const field = (k, ph, rows) => rows ? `<textarea class="input" rows="${rows}" id="eve-${k}" data-eve="${k}" aria-labelledby="eveq" maxlength="1000" placeholder="${ph}">${esc(s[k])}</textarea>` : `<input class="input" id="eve-${k}" data-eve="${k}" aria-labelledby="eveq" autocomplete="off" maxlength="200" placeholder="${ph}" value="${esc(s[k])}">`, skip = k => `<button type="button" class="btn secondary" ${act('evenext', k)}>Пропустити</button>`;
+  const [q, body] = step === 0 ? [renderLine(t.text, S.find), `<div class="row g8 triage">${btn('Зроблено', 'check', 'secondary', 'toggle', id)}${btn('На завтра', 'arrow-right', 'secondary', 'later', t.text)}${btn('Відпустити', 'feather', 'secondary', 'letgo', id)}</div>`]
+    : step === 1 ? ['Як минув день?', `<div class="moods" role="radiogroup" aria-labelledby="eveq">${FACES.map((f, k) => `<button type="button" class="mood m${k + 1}" role="radio" aria-checked="${s.mood === k + 1}" aria-label="${MOODS[k]}" title="${MOODS[k]}" ${act('evemood', k + 1)}>${icon(f + (s.mood === k + 1 ? '!' : ''), 28)}</button>`).join('')}</div>`]
+    : step === 2 ? ['За що ти сьогодні вдячний?', `<form class="stack g8" data-form="eve">${field('thanks', 'Навіть якщо це була кава', 2)}<div class="row g8">${skip(3)}<button class="btn secondary">Далі</button></div></form>`]
+    : step === 3 ? ['Що завтра найголовніше?', `<form class="stack g8" data-form="eve">${field('main', 'Одна справа, не більше')}<div class="row g8">${skip(4)}<button class="btn secondary">Далі</button></div></form>`]
+    : ['Що скажеш собі завтрашньому?', `<form class="stack g8" data-form="eve">${field('letter', 'Лист відкриється вранці', 3)}<div class="row g8"><button class="btn accent">${icon('moon-stars')}Закрити день</button></div></form>`];
+  return `<section class="card live night"><div class="row">${icon('moon-stars')}<h2 class="h3 f">Закриймо день</h2><span class="dots" role="img" aria-label="Крок ${step + 1} із 5">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</span></div><div class="ask" data-step="${step}">${step ? '' : `<span class="small t2">${left.length > 1 ? `Що робимо з цим? Ще ${left.length - 1} далі` : 'Що робимо з цим?'}</span>`}<p class="lead" id="eveq">${q}</p></div>${body}</section>`;
+}
 function homePage() {
-  const h = S.home, hour = new Date().getHours(), plan = h.plan.map(t => ({ ...t, path: h.path })), left = plan.filter(t => !t.done).length;
+  const h = S.home, hour = new Date().getHours(), plan = h.plan.map(t => ({ ...t, path: h.path })), left = plan.filter(t => !t.done && !(t.due > h.today)).length, eve = evening(), early = h.morning.done || !!eve;
   const hello = hour < 5 ? 'Доброї ночі' : hour < 12 ? 'Доброго ранку' : hour < 18 ? 'Доброго дня' : 'Доброго вечора';
-  const head = h.hot.length ? `Горить ${plural(h.hot.length, 'задача', 'задачі', 'задач')}` : left ? `На сьогодні ще ${plural(left, 'справа', 'справи', 'справ')}` : plan.length ? 'На сьогодні все зроблено' : hello;
+  const head = eve?.closed ? 'Відпочивай' : h.hot.length ? `Горить ${plural(h.hot.length, 'задача', 'задачі', 'задач')}` : left ? `На сьогодні ще ${plural(left, 'справа', 'справи', 'справ')}` : plan.length ? 'На сьогодні все зроблено' : hello;
   const load = (n, name, c, i) => `<div class="load${n ? '' : ' zero'}" style="--c:${c}"><div class="bars">${'<i></i>'.repeat(Math.max(1, Math.min(n, 8)))}</div><div class="row"><span style="color:${n ? c : 'var(--t2)'}">${icon(i + '!', 16)}</span><b>${n}</b><span class="t2 cut">${name}</span></div></div>`;
-  const hero = `<section class="card hero"><div class="f"><div class="top"><div class="col"><span class="small t2">${hello}${h.profile.name ? `, ${esc(h.profile.name)}` : ''}. ${cap(longDate(h.today))}</span><h1>${head}</h1></div><div class="row g8 acts">${h.glovo ? btn('Сьогоднішня зміна в Glovo', 'moped', 'secondary', 'shift') : ''}${h.morning.done ? newBtn('accent', 'away') : btn('Записати ранок', 'sun-horizon', 'accent', 'tomorning')}</div></div>
-    <div class="loads">${load(h.hot.length, 'Горить', 'var(--err)', 'fire')}${load(left, 'На сьогодні', 'var(--wink)', 'calendar-check')}${load(h.soon.length, 'За 7 днів', 'var(--warn)', 'clock')}${load(h.inbox.length, 'В Inbox', 'var(--info)', 'tray')}</div></div></section>`;
+  const hero = `<div class="topline"><section class="card hero"><div class="f"><div class="top"><div class="col"><span class="small t2">${hello}${h.profile.name ? `, ${esc(h.profile.name)}` : ''}. ${cap(longDate(h.today))}</span><h1>${head}</h1></div><div class="row g8 acts">${early ? newBtn('accent', 'away') : btn('Записати ранок', 'sun-horizon', 'accent', 'tomorning')}</div></div>
+    <div class="loads">${load(h.hot.length, 'Горить', 'var(--err)', 'fire')}${load(left, 'На сьогодні', 'var(--wink)', 'calendar-check')}${load(h.soon.length, 'За 7 днів', 'var(--warn)', 'clock')}${load(h.inbox.length, 'В Inbox', 'var(--info)', 'tray')}</div></div></section>${liveCard(eve, plan)}</div>`;
   const q = (id, label, body) => `<div class="q"><span class="h3" id="${id}">${esc(label)}</span>${body}</div>`;
   const line = (k, id) => `<textarea class="input" rows="1" data-m="${k}" aria-labelledby="${id}" placeholder="Вистачить кількох слів">${esc(S.m[k] || '')}</textarea>`;
-  const morning = h.morning.done ? '' : `<section class="card morning" id="morning" aria-label="Ранкові питання">${q('q0', 'Як настрій?', `<div class="moods" role="radiogroup" aria-labelledby="q0">${FACES.map((f, k) => `<button type="button" class="mood m${k + 1}" role="radio" aria-checked="${S.m.mood === k + 1}" aria-label="${MOODS[k]}" title="${MOODS[k]}" ${act('mood', k + 1)}>${icon(f + (S.m.mood === k + 1 ? '!' : ''), 28)}</button>`).join('')}</div>`)}${q('q1', 'Яка одна справа сьогодні найважливіша?', line('main', 'q1'))}${q('q2', h.morning.question, line('answer', 'q2'))}<div class="row between"><span class="small t2">Порожні питання просто пропустимо</span>${btn('Записати', 'check', 'accent', 'morning')}</div></section>`;
+  const morning = early ? '' : `<section class="card morning" id="morning" aria-label="Ранкові питання">${q('q0', 'Як настрій?', `<div class="moods" role="radiogroup" aria-labelledby="q0">${FACES.map((f, k) => `<button type="button" class="mood m${k + 1}" role="radio" aria-checked="${S.m.mood === k + 1}" aria-label="${MOODS[k]}" title="${MOODS[k]}" ${act('mood', k + 1)}>${icon(f + (S.m.mood === k + 1 ? '!' : ''), 28)}</button>`).join('')}</div>`)}${q('q1', 'Яка одна справа сьогодні найважливіша?', line('main', 'q1'))}${q('q2', h.morning.question, line('answer', 'q2'))}<div class="row between"><span class="small t2">Порожні питання просто пропустимо</span>${btn('Записати', 'check', 'accent', 'morning')}</div></section>`;
   const add = `<form class="addrow" data-form="task"><input class="input f" id="newtask" placeholder="Нова справа" aria-label="Нова справа" autocomplete="off" value="${esc(S.newtask || '')}"><input class="input${S.due ? ' set' : ''}" type="date" id="newdue" aria-label="Дедлайн" title="Дедлайн" value="${esc(S.due || '')}"><button class="btn secondary" aria-label="Додати справу">${icon('plus')}</button></form>`;
   const project = p => { const on = p.total ? Math.round(p.done / p.total * 20) : 0; return `<a class="item" href="${noteHref(p.path)}">${icon('folder-star')}<span class="col f" style="gap:0"><span class="row between"><span class="strong cut">${esc(title(p.path))}</span><span class="small ${p.deadline && p.deadline < h.today ? 'late' : 't2'}" style="flex:none">${p.deadline ? when(p.deadline) : 'без дедлайну'}</span></span><span class="meter">${Array.from({ length: 20 }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</span><span class="small t2" style="margin-top:6px">${p.total ? `Зроблено ${p.done} із ${p.total}` : 'Ще без задач'}</span></span></a>`; };
   const month = h.today.slice(0, 7), mine = h.shifts.filter(s => s.date.startsWith(month)), sum = k => mine.reduce((n, s) => n + s[k], 0), last = h.shifts.slice(0, 10).reverse(), top = Math.max(1, ...last.map(s => s.net));
@@ -246,7 +272,7 @@ function weekPage(arg) {
 }
 const hob = x => `<a class="card hob" href="${secHref(x.dir)}">${badge(x, 'hi')}<span class="col f" style="gap:0"><span class="strong cut">${esc(x.name)}</span><span class="small t2 cut">${plural(x.notes, 'нотатка', 'нотатки', 'нотаток')}${x.at ? `, ${ago(x.at)}` : ''}</span></span>${icon('caret-right', 16)}</a>`;
 const clean = n => n.replace(/^\d+[\s._·-]+/, '');
-const P = () => pages({ V, icon, btn, act, card, count, quiet, plural, ago, money, when, todos, shortDate, cap, find: S.find, today: S.home.today, shifts: S.home.shifts });
+const P = () => pages({ V, icon, btn, act, card, count, quiet, plural, ago, money, when, todos, shortDate, cap, find: S.find, today: S.home.today, shifts: S.home.shifts, turn: S.idea || 0 });
 function sectionPage(full) {
   const secs = sections(), [arg, view] = split(full);
   if (!arg) return `<header class="row between g24 head"><div class="col f"><h1 class="display">Мої сторінки</h1><span class="t2">Усе зібране за темами</span></div></header>${pins().length ? `<div class="phone">${card('push-pin', 'Закріплені', `<div class="rows">${pins().map(p => line(p, '')).join('')}</div>`)}</div>` : ''}<div class="hobbies">${secs.map(hob).join('')}</div>${S.home.profile.path ? `<span class="small t2">Порядок і назви змінюй у нотатці <a class="linkbtn" href="${noteHref(S.home.profile.path)}">${esc(title(S.home.profile.path))}</a></span>` : ''}`;
@@ -546,6 +572,13 @@ const A = {
   dice: dir => { const all = [...atlas().notes.keys()].filter(p => (!dir || p.startsWith(dir + '/')) && plain(V.files.get(p).text).length > 40), l = all.filter(p => p !== S.diced); if (!all.length) return toast('Тут ще немає нотаток'); const p = (l.length ? l : all)[Math.floor(Math.random() * (l.length || all.length))]; S.diced = p; go(noteHref(p)); },
   more: (_, el) => { if (closeDrop()) return; el.setAttribute('aria-expanded', 'true'); el.insertAdjacentHTML('afterend', `<div class="drop" role="menu">${quick().map(([i, t, a, id]) => `<button type="button" role="menuitem" class="item" ${act(a, id)}>${icon(i)}<span>${esc(t)}</span></button>`).join('')}</div>`); $('.drop button').focus(); },
   quick: openQuick, panel: () => { const on = !document.body.classList.contains('slim'); slim(on); keep('slim', on); if ($('#map')) drawMap(); $(on ? '.unfold' : '.pane-head [data-act=panel]')?.focus(); },
+  other: async () => { S.pick = (S.pick || 0) + 1; await show(); $('[data-act=other]')?.focus(); },
+  early: async () => { S.eve = { early: true }; await show(); $('.live .btn, .live .mood')?.focus(); },
+  later: async t => { S.eve.later.push(t); await show(); $('.live .btn, .live .mood')?.focus(); },
+  evemood: async n => { S.eve.mood = +n; await show(); await new Promise(r => setTimeout(r, 350)); await A.evenext(2); },
+  evenext: async n => { S.eve.step = +n; await show(); $('.live input, .live textarea')?.focus(); },
+  openmail: async () => { S.letter = true; await show(); $('[data-act=readmail]')?.focus(); }, readmail: async () => { S.letter = false; keep('letter', S.home.today); await show(); },
+  idea: async dir => { S.idea = (S.idea || 0) + 1; await show(); $('[data-act=idea]')?.focus(); },
   write: () => S.focus ? focusOff() : focusOn(), clock: () => { runClock(); $('#editor')?.focus({ preventScroll: true }); }, keepon: saveNote,
   pin: async p => { const l = pins(), on = l.includes(p); await V.saveSettings({ pins: on ? l.filter(x => x !== p) : [...l, p] }); toast(on ? 'Відкріплено' : 'Закріплено в панелі'); await show(); $('[data-act=pin]')?.focus(); },
   link: async id => { const [p, to] = JSON.parse(id); await V.linkTo(p, to); toast(`Зв'язано з «${title(to)}»`); await show(); },
@@ -621,6 +654,10 @@ document.addEventListener('submit', e => {
   if (f.dataset.form === 'shift') return run(saveShift, f);
   if (f.dataset.form === 'training') return run(() => saveTraining(f), f);
   if (f.dataset.form === 'prop') { if (addKey($('#newkey').value)) redraw(`#p-${S.edit.items.length - 1}`); return; }
+  if (f.dataset.form === 'eve') return run(async () => {
+    if (S.eve.step < 4) return A.evenext(S.eve.step + 1);
+    await V.saveEvening(S.eve.key, S.eve); toast('День закрито. На добраніч'); await show();
+  }, f);
   if (f.dataset.form === 'step' || f.dataset.form === 'next') return run(async () => {
     const s = $('#stepname').value.trim(); if (!s) return $('#stepname').focus();
     if (f.dataset.form === 'next') { await V.addTask(`${s} (крок до «${f.dataset.goal}»)`, ''); closeModal(); toast('Наступний крок додано на сьогодні'); return show(); }
@@ -642,6 +679,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.m) S.m[t.dataset.m] = t.value;
   if (t.id === 'thought') S.thought = t.value;
+  if (t.dataset.eve) S.eve[t.dataset.eve] = t.value;
   if (t.dataset.w) S.w[t.dataset.w] = t.value;
   if (t.dataset.goal && t.tagName === 'INPUT') S.w.goals[t.dataset.goal] = t.value;
   if (t.id === 'myname') S.name = t.value;
@@ -681,7 +719,7 @@ document.addEventListener('keydown', e => {
   if (V && mod && e.code === 'Backslash') { e.preventDefault(); A.panel(); }
   else if (V && mod && e.code === 'KeyK') { e.preventDefault(); openFind(); }
   else if (V && mod && e.code === 'KeyS') { e.preventDefault(); if (S.edit && $('#editor')) run(saveNote, $('#editor')); }
-  else if (mod && e.key === 'Enter') { if (e.target.id === 'thought') $('[data-act=thought]').click(); else if (e.target.dataset?.m) $('[data-act=morning]').click(); }
+  else if (mod && e.key === 'Enter') { if (e.target.id === 'thought') $('[data-act=thought]').click(); else if (e.target.dataset?.m) $('[data-act=morning]').click(); else if (e.target.dataset?.eve) e.target.form.requestSubmit(); }
   else if (e.key === 'Escape' && $('#layer').innerHTML) closeModal();
   else if (e.key === 'Escape' && S.focus) run(focusOff, $('#clock'));
   else if (e.target.id === 'q' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {

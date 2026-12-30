@@ -87,7 +87,7 @@ export function tasks(text) {
 export const plain = t => t.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/, '').replace(/```[\s\S]*?```/g, ' ').replace(/%%.*?%%/g, ' ').replace(/^(\s*>\s*)+\[![\w-]+\][+-]?/gm, ' ').replace(/!\[\[[^\]]*\]\]/g, ' ')
   .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*((>\s*)*([-*+]( \[.\])?|\d+\.)(\s|$)|#{1,6}\s|>+\s?)/gm, '')
   .replace(/^\s*[|:-]+\s*$/gm, '').replace(/[*_`~=]{1,3}/g, '').replace(/\s+/g, ' ').trim();
-export const moodOf = t => { const m = /^\s*- \*\*Настрій:\*\*\s*([1-5])(?!\d)/m.exec(t); return m ? +m[1] : null; };
+export const moodOf = t => { const m = /^\s*- \*\*Настрій:\*\*\s*([1-5])(?!\d)/m.exec(t) || /^\s*- \*\*Настрій увечері:\*\*\s*([1-5])(?!\d)/m.exec(t); return m ? +m[1] : null; };
 export const title = p => p.replace(/\.md$/, '').split('/').pop();
 export const folder = p => p.split('/').slice(0, -1).join('/');
 

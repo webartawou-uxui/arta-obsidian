@@ -6,7 +6,7 @@ const IMG = /\.(png|jpe?g|gif|webp|svg|avif)$/i, SETTINGS = '.arta/settings.json
 export const ROTATE = ['Що вчора вийшло добре?', 'Що сьогодні може завадити і як це обійти?', 'Що нового стало відомо за вчора?', 'За що сьогодні хочеться подякувати?', 'Яка думка зараз крутиться в голові?', 'Що приємного можна зробити сьогодні для себе?', 'Яку ідею шкода було б забути?'];
 const LABELS = ['Добре вчора', 'Може завадити', 'Нове', 'Вдячність', 'Думка', 'Для себе', 'Ідея'];
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
-const TODO = 'Головне сьогодні', MORNING = 'Ранок', DONE_STATUS = /^(готово|завершено|пауза|архів|done)$/i, DONE = 'Що зробив', THOUGHTS = ['Ідеї / думки', 'Думки дня'];
+const TODO = 'Головне сьогодні', MORNING = 'Ранок', EVENING = 'Вечір', DONE_STATUS = /^(готово|завершено|пауза|архів|done)$/i, DONE = 'Що зробив', THOUGHTS = ['Ідеї / думки', 'Думки дня'];
 
 export class Vault {
   constructor(session) { this.s = session; this.files = new Map(); this.images = new Map(); this.dates = new Map(); this.head = ''; this.rev = 0; this.queue = Promise.resolve(); this.wrote = 0; this.settings = {}; this.offline = false; }
@@ -324,6 +324,27 @@ export class Vault {
   // ---------- Огляди ----------
   get service() { return (this.daily?.template || '').split('/').slice(0, -1)[0] || null; }
   notes() { const s = this.service; return [...this.files.values()].filter(f => !s || !f.path.startsWith(s + '/')); }
+  // ---------- Вечір ----------
+  evening(key) {
+    const path = this.dailyPath(key), f = this.files.get(path), list = f ? tasks(f.text) : [], eve = f ? this.part(f.text, EVENING) : '', row = n => (new RegExp(`(?:^|\\n)- \\*\\*${n}:\\*\\*\\s*([^]*?)(?=\\n\\S|\\n\\n|$)`).exec(eve.replace(/\r/g, ''))?.[1] || '').replace(/\n {2}/g, '\n').trim();
+    return { key, path, exists: !!f, closed: !!eve, thanks: row('За що дякую'), letter: row('Лист собі завтрашньому'), done: list.filter(t => t.done && !t.dropped).length, next: list.find(t => !t.done && t.due === shift(key, 1))?.text || '',
+      open: list.filter(t => !t.done && !t.repeat && !(t.due > key)).map(t => ({ ...t, path, days: this.carried(t.text, key) })) };
+  }
+  // Головне на завтра лягає в сьогоднішні справи з датою, тож переноситься саме
+  saveEvening(key, { mood, thanks, main, letter }) {
+    const d = new Date(), rows = [];
+    if (mood) rows.push(item('**Настрій увечері:** ', mood + ' ' + ['😞', '😕', '😐', '🙂', '😄'][mood - 1]));
+    if (thanks?.trim()) rows.push(item('**За що дякую:** ', thanks));
+    if (letter?.trim()) rows.push(item('**Лист собі завтрашньому:** ', letter));
+    if (!rows.length) rows.push(`- День закрито о ${pad(d.getHours())}:${pad(d.getMinutes())}`);
+    return this.change(this.dailyPath(key), 'вечір у', t => {
+      t ??= this.freshDaily(key);
+      if (this.part(t, EVENING)) throw new ApiError(410, 'Цей день уже закрито');
+      if (main?.trim()) t = addTo(t, TODO, [`- [ ] ${main.trim().replace(/\s+/g, ' ')} 📅 ${shift(key, 1)}`]);
+      return addTo(t, EVENING, rows);
+    });
+  }
+
   // ---------- Тиждень ----------
   week(from) {
     const days = Array.from({ length: 7 }, (_, i) => shift(from, i)), to = days[6], today = dayKey(new Date()), inWeek = d => d >= from && d <= to;
@@ -425,7 +446,7 @@ export class Vault {
     if (!f) return { key, path, exists: false, mood: null, text: '' };
     const main = tasks(f.text).filter(t => section(f.text.split(/\r?\n/), TODO)?.[0] < t.line), first = /^\s*- \*\*Головне на сьогодні:\*\*\s*(.+)$/m.exec(f.text)?.[1] || main[0]?.text;
     const own = plain(f.text.replace(/^#{1,6} .*$/gm, ''));
-    return { key, path, exists: true, filled: own.length > 0, mood: moodOf(f.text), text: plain(first || own).slice(0, 90) };
+    return { key, path, exists: true, filled: own.length > 0, closed: !!this.part(f.text, EVENING), mood: moodOf(f.text), text: plain(first || own).slice(0, 90) };
   }
   dashboard() {
     const today = dayKey(new Date()), all = this.notes(), open = [], projects = [], shifts = [], inboxDir = [...new Set(all.map(f => f.path.split('/')[0]))].find(d => /inbox|вхідні/i.test(d));

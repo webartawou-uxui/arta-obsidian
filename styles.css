@@ -231,3 +231,11 @@ body.focus .focusbar { display: flex; align-items: center; gap: 8px; position: s
 body.focus .writer { display: block; max-width: 720px; width: 100%; margin: 0 auto; } body.focus .desk { background: none; box-shadow: none; padding: 0; } body.focus .desk .editor { font-size: 18px; line-height: 32px; min-height: 80vh; padding: 16px 4px 40vh; resize: none; }
 @media (max-width: 760px) { .wdays { gap: 4px; } .wday { padding: 8px 0; } body.focus .focusbar { flex-wrap: wrap; } .focusbar #wrote { flex: 1 0 100%; } .focusbar .f { display: none; } .focusbar .btn { flex: 1; padding: 8px 10px; } }
 .group[data-group=pins] { margin-bottom: 16px; }
+
+/* Верх дашборда: огляд і живий блок поруч */
+.topline { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; } .topline .hero .loads { gap: 16px; } .live { justify-content: space-between; gap: 14px; min-height: 216px; } .live .lead { font-weight: 600; font-size: 20px; line-height: 28px; letter-spacing: -.01em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } .live .lead a { color: var(--wink); }
+.live .ask { display: flex; flex-direction: column; gap: 4px; animation: rise .25s ease-out; } .triage .btn svg { width: 16px; height: 16px; } .triage .btn { flex: 1 1 auto; justify-content: center; padding: 8px 6px; gap: 5px; font-size: 13px; white-space: nowrap; } .dots { display: flex; gap: 4px; } .dots i { width: 14px; height: 4px; border-radius: 4px; background: var(--border); } .dots i.on { background: var(--wink); }
+.nightsky { width: 100%; height: 96px; overflow: visible; } .nightsky circle { fill: var(--decor); } .nightsky polyline { fill: none; stroke: var(--decor); stroke-width: 1; } .nightsky .lit { fill: var(--m); } .nightsky a:hover .lit { r: 6px; } .nightsky .new { animation: glow 1.2s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } } @keyframes glow { 0% { r: 0; opacity: 0; } 60% { r: 9px; } }
+@media (max-width: 1100px) { .topline { grid-template-columns: minmax(0, 1fr); } .live { min-height: 0; } }
+.letter { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; font-size: 16px; line-height: 25px; animation: rise .35s ease-out; }
