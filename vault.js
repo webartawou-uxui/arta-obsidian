@@ -393,6 +393,40 @@ export class Vault {
     return this.notes().some(f => { const fm = frontmatter(f.text); return fm.type === (when === 'glovo' ? 'glovo-зміна' : 'тренування') && String(fm.date).slice(0, 10) === key; });
   }
 
+  // ---------- Цілі року: розділ на кожну ціль у нотатці «Цілі 2027» ----------
+  workouts() { return this.notes().map(f => frontmatter(f.text)).filter(fm => fm.type === 'тренування' && /^\d{4}-\d\d-\d\d/.test(fm.date)).map(fm => fm.date.slice(0, 10)); }
+  yearGoals(y) {
+    const f = this.notes().find(f => { const fm = frontmatter(f.text); return fm.type === 'цілі-року' && +fm.year === y; }), dir = [...new Set([...this.files.keys()].map(p => p.split('/')[0]))].find(d => /про[єе]кти/i.test(d)), goals = [];
+    for (const l of (f?.text || '').split(/\r?\n/)) {
+      const h = /^## (.+?)\s*$/.exec(l), g = goals[goals.length - 1], p = /^- \*\*([^*]+):\*\*\s*(.*)$/.exec(l), e = /^- (\d{4}-\d\d-\d\d): \+(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(l);
+      if (h) goals.push({ name: h[1], why: '', obstacle: '', plan: '', target: 0, unit: '', source: '', made: '', log: [] });
+      else if (g && e) g.log.push({ date: e[1], n: +e[2].replace(',', '.'), note: e[3] });
+      else if (g && p) { const k = { 'Навіщо': 'why', 'Якщо': 'obstacle', 'То': 'plan', 'Рахую': 'source', 'Поставлено': 'made' }[p[1]], m = p[1] === 'Мета' && /^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(p[2]); if (k) g[k] = p[2]; else if (m) { g.target = +m[1].replace(',', '.'); g.unit = m[2]; } }
+    }
+    return { path: f?.path || `${dir ? dir + '/' : ''}Цілі ${y}.md`, goals };
+  }
+  saveGoal(y, old, g) {
+    const { path } = this.yearGoals(y), one = s => (s || '').replace(/\s+/g, ' ').trim(), KEYS = /^- \*\*(Навіщо|Якщо|То|Мета|Рахую|Поставлено):\*\*/;
+    const rows = [['Навіщо', g.why], ['Якщо', g.obstacle], ['То', g.plan], ['Мета', g.target ? `${g.target} ${one(g.unit)}` : ''], ['Рахую', g.source], ['Поставлено', g.made || dayKey(new Date())]].filter(r => one(r[1])).map(r => `- **${r[0]}:** ${one(r[1])}`);
+    return this.change(path, 'ціль у', t => {
+      t ??= `---\ntype: цілі-року\nyear: ${y}\n---\n`;
+      const l = t.split(/\r?\n/), s = old && section(l, old);
+      if (!s) return `${t.trimEnd()}\n\n## ${g.name}\n${rows.join('\n')}\n`;
+      return [...l.slice(0, s[0]), `## ${g.name}`, ...rows, ...l.slice(s[0] + 1, s[1]).filter(x => !KEYS.test(x)), ...l.slice(s[1])].join('\n');
+    });
+  }
+  logGoal(y, name, n, note) { return this.change(this.yearGoals(y).path, 'рух у', t => { if (!t || !section(t.split(/\r?\n/), name)) throw new ApiError(410, 'Цілі вже немає. Онови сторінку.'); return addTo(t, name, [`- ${dayKey(new Date())}: +${n} ${(note || '').replace(/\s+/g, ' ').trim()}`.trimEnd()]); }); }
+  dropGoal(y, name) { return this.change(this.yearGoals(y).path, 'ціль у', t => { const l = (t || '').split(/\r?\n/), s = section(l, name); return s ? [...l.slice(0, s[0]), ...l.slice(s[1])].join('\n') : t; }); }
+
+  saveMoney(m, { spent, limit, rows }) {
+    const had = this.notes().find(f => { const fm = frontmatter(f.text); return fm.type === 'витрати' && fm.month === m; }), dirs = [...this.files.keys()].flatMap(p => { const l = p.split('/'); return l.slice(0, -1).map((_, i) => l.slice(0, i + 1).join('/')); }), dir = dirs.find(d => /фінанси$/i.test(d)) || dirs.find(d => /ресурси$/i.test(d)) || '', name = 'За категоріями';
+    return this.change(had?.path || `${dir ? dir + '/' : ''}Витрати/Витрати_${m}.md`, 'витрати у', t => {
+      t = setFront(t ?? '', { type: 'витрати', month: m, spent, ...(limit ? { limit } : {}) });
+      const l = t.split(/\r?\n/), s = section(l, name); if (s) t = [...l.slice(0, s[0]), ...l.slice(s[1])].join('\n');
+      return addTo(t, name, ['| Категорія | Сума, ₴ |', '|---|---:|', ...rows.map(r => `| ${r[0]} | ${r[1]} |`), `| **Разом** | **${spent}** |`]);
+    });
+  }
+
   // ---------- Тиждень ----------
   week(from) {
     const days = Array.from({ length: 7 }, (_, i) => shift(from, i)), to = days[6], today = dayKey(new Date()), inWeek = d => d >= from && d <= to;
