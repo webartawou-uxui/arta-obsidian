@@ -57,6 +57,8 @@ function paint(id) { const a = ACCENTS.find(x => x[0] === id) || ACCENTS[0]; doc
 paint(localStorage['arta:accent']);
 
 // ---------- Вхід ----------
+// Лого: літера «a» з кристалом, тінь бере колір акценту
+const logo = n => `<svg width="${n}" height="${n}" viewBox="0 0 64 64" aria-hidden="true"><path fill="var(--wink)" d="M31.5 13.5 51.5 34.5 31.5 55.5 11.5 34.5zM46.5 13.500h11v42h-11z"/><path fill="var(--black)" d="M26.5 22 34 29.5 26.5 37 19 29.5z"/><g fill="var(--t1)"><path fill-rule="evenodd" d="M26.5 8.5 46.5 29.5 26.5 50.5 6.5 29.5zM26.5 22 19 29.5 26.5 37 34 29.5z"/><path d="M41.5 8.5h11v42h-11z"/></g></svg>`;
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=ArtaObsidian&description=' + encodeURIComponent('Нотатки для ArtaObsidian') + '&expires_in=365&contents=write';
 const field = (id, label, extra, hint = '') => `<div class="q"><label class="label t2" for="${id}">${label}</label><input class="input" id="${id}" ${extra}>${hint ? `<span class="small t2">${hint}</span>` : ''}</div>`;
 const remember = '<label class="remember small"><input type="checkbox" id="keep"> Не питати пароль тут 30 днів. Вмикай лише на своєму пристрої</label>';
@@ -65,7 +67,7 @@ async function door(mode, err = '') {
   $('#side').innerHTML = ''; $('#layer').innerHTML = '';
   document.title = 'ArtaObsidian';
   mode ||= await Session.hasDevice() ? 'unlock' : 'connect';
-  const head = `<div class="row"><img src="logo.svg" width="40" height="40" alt=""><span class="h3">ArtaObsidian</span></div>`;
+  const head = `<div class="row">${logo(40)}<span class="h3">ArtaObsidian</span></div>`;
   $('#main').innerHTML = mode === 'unlock'
     ? `<div class="door">${head}<div class="col"><h1 class="display">Вхід</h1><p class="t2">Нотатки на цьому пристрої зашифровано</p></div><form data-form="unlock"><input type="text" name="username" value="ArtaObsidian" autocomplete="username" hidden>${field('pass', 'Пароль', 'type="password" autocomplete="current-password" required')}${remember}<span class="small err" id="err" role="alert">${esc(err)}</span><button class="btn accent">Увійти</button></form><button type="button" class="linkbtn small" ${act('reset')}>Не пам'ятаю пароль або змінився токен</button></div>`
     : `<div class="door">${head}<div class="col"><h1 class="display">Підключення</h1><p class="t2">Один раз на кожному пристрої. Потім вистачить пароля.</p></div>
@@ -76,7 +78,7 @@ async function door(mode, err = '') {
 async function enter(session) {
   const v = new Vault(session);
   document.body.className = 'out';
-  $('#main').innerHTML = `<div class="door"><div class="row"><img src="logo.svg" width="40" height="40" alt=""><span class="h3" id="ptext">Відкриваю нотатки</span></div><div class="progress"><i></i></div></div>`;
+  $('#main').innerHTML = `<div class="door"><div class="row">${logo(40)}<span class="h3" id="ptext">Відкриваю нотатки</span></div><div class="progress"><i></i></div></div>`;
   await v.sync((n, all) => { const p = $('.progress i'); if (p) { p.style.width = `${n / all * 100}%`; $('#ptext').textContent = `Відкриваю нотатки: ${n} із ${all}`; } });
   V = v; S = fresh();
   if (v.settings.accent) paint(v.settings.accent);
@@ -169,7 +171,7 @@ function side() {
   const p = route().page, scroll = $('.menu')?.scrollTop || 0, h = S.home, secs = sections(), [at, view] = split(p === 's' || p === 'n' ? route().arg : ''), here = at ? secs.find(x => x.dir === secOf(at)?.dir) : null;
   const nav = (href, i, t, on, dot, cls = '') => `<a class="nav-item${on ? ' on' : ''} ${cls}" href="${href}" aria-label="${esc(t)}" data-tip="${esc(t)}"${on ? ' aria-current="page"' : ''}>${icon(i + (on ? '!' : ''))}<span>${esc(t)}</span>${dot ? '<span class="dot" title="Ранок ще не записано"></span>' : ''}</a>`;
   const name = here?.name || { home: 'Дашборд', calendar: 'Календар', week: 'Підсумок тижня', lab: 'Лабораторія', money: 'Гроші', year: 'Цілі на рік', shelf: 'Полиця', settings: 'Налаштування', s: 'Мої сторінки' }[p] || 'Сховище', week = h.days.slice(-7);
-  $('#side').innerHTML = `<div class="rail"><a class="logo" href="#/" aria-label="ArtaObsidian, на дашборд"><img src="logo.svg" width="32" height="32" alt=""></a>
+  $('#side').innerHTML = `<div class="rail"><a class="logo" href="#/" aria-label="ArtaObsidian, на дашборд">${logo(32)}</a>
       <button type="button" class="iconbtn unfold" aria-label="Показати панель" data-tip="Показати панель" ${act('panel')}>${icon('sidebar-simple')}</button>
       <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done && !evening())}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar' || p === 'week')}${nav('#/s', 'folders', 'Мої сторінки', p === 's', false, 'phone')}${nav('#/notes', 'compass', 'Сховище', p === 'notes' || p === 'n' && !here)}${nav('#/year', 'flag-pennant', 'Цілі на рік', p === 'year', false, 'desk-only')}${nav('#/lab', 'flask', 'Лабораторія', p === 'lab', false, 'desk-only')}${nav('#/money', 'wallet', 'Гроші', p === 'money', false, 'desk-only')}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings', false, 'phone')}</nav>
       <nav class="nav railpages" aria-label="Мої сторінки">${secs.map(x => `<a class="nav-item${x === here ? ' on' : ''}" href="${secHref(x.dir)}" aria-label="${esc(x.name)}" data-tip="${esc(x.name)}"${x === here ? ' aria-current="page"' : ''}>${HOBBY[x.icon] ? icon(HOBBY[x.icon] + (x === here ? '!' : '')) : esc(x.icon)}</a>`).join('')}</nav>
