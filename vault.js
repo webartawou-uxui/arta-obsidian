@@ -418,6 +418,22 @@ export class Vault {
   logGoal(y, name, n, note) { return this.change(this.yearGoals(y).path, 'рух у', t => { if (!t || !section(t.split(/\r?\n/), name)) throw new ApiError(410, 'Цілі вже немає. Онови сторінку.'); return addTo(t, name, [`- ${dayKey(new Date())}: +${n} ${(note || '').replace(/\s+/g, ' ').trim()}`.trimEnd()]); }); }
   dropGoal(y, name) { return this.change(this.yearGoals(y).path, 'ціль у', t => { const l = (t || '').split(/\r?\n/), s = section(l, name); return s ? [...l.slice(0, s[0]), ...l.slice(s[1])].join('\n') : t; }); }
 
+  // ---------- Полиця й маршрути ----------
+  watchlist() {
+    const { f } = this.ofType('полиця', 'Полиця'), out = []; let at = '';
+    (f?.text || '').split(/\r?\n/).forEach(l => { const h = /^## (Хочу|Зараз|Готово)\s*$/.exec(l), m = /^- ([^:|]+): ([^|]+?)(?: \| ([1-5])\/5)?(?: \| (.*))?$/.exec(l); if (h) at = h[1]; else if (/^## /.test(l)) at = ''; else if (m && at) out.push({ id: `${m[1]}: ${m[2]}`, at, kind: m[1], name: m[2], rate: +m[3] || 0, note: m[4] || '' }); });
+    return out;
+  }
+  addShelf(kind, name, at) { const n = this.ofType('полиця', 'Полиця'); return this.change(n.path, 'полиця в', t => addTo(t ?? `${n.blank}\n## Хочу\n\n## Зараз\n\n## Готово\n`, at, [`- ${kind}: ${name}`])); }
+  moveShelf(id, at, rate = 0, note = '') {
+    return this.change(this.ofType('полиця', 'Полиця').path, 'полиця в', t => {
+      const l = (t || '').split('\n'), i = l.findIndex(x => x.replace(/\r$/, '') === `- ${id}` || x.startsWith(`- ${id} |`)); if (i < 0) throw new ApiError(410, 'Полиця щойно змінилася. Онови сторінку.');
+      const [row] = l.splice(i, 1), text = note.replace(/[|\s]+/g, ' ').trim();
+      return at ? addTo(l.join('\n'), at, [rate ? `- ${id} | ${rate}/5${text ? ` | ${text}` : ''}` : row.replace(/\r$/, '')]) : l.join('\n');
+    });
+  }
+  saveTrail(l) { const n = this.ofType('кролячі-нори', 'Кролячі нори'); return this.change(n.path, 'маршрут у', t => addTo(t ?? n.blank, dayKey(new Date()), [`- ${l.map(x => `[${x.title.replace(/[[\]]/g, '')}](${x.url.replace(/[()\s]/g, encodeURIComponent).replace(/\(/g, '%28').replace(/\)/g, '%29')})`).join(' → ')}`])); }
+
   saveMoney(m, { spent, limit, rows }) {
     const had = this.notes().find(f => { const fm = frontmatter(f.text); return fm.type === 'витрати' && fm.month === m; }), dirs = [...this.files.keys()].flatMap(p => { const l = p.split('/'); return l.slice(0, -1).map((_, i) => l.slice(0, i + 1).join('/')); }), dir = dirs.find(d => /фінанси$/i.test(d)) || dirs.find(d => /ресурси$/i.test(d)) || '', name = 'За категоріями';
     return this.change(had?.path || `${dir ? dir + '/' : ''}Витрати/Витрати_${m}.md`, 'витрати у', t => {
