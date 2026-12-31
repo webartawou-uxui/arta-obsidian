@@ -345,6 +345,54 @@ export class Vault {
     });
   }
 
+  // ---------- Звички, вдячність, Лабораторія ----------
+  habitsOn(key) { const f = this.files.get(this.dailyPath(key)), v = f && frontmatter(f.text)['звички']; return v ? v.replace(/^\[|\]$/g, '').split(',').map(s => s.trim()).filter(Boolean) : []; }
+  toggleHabit(key, name) {
+    return this.change(this.dailyPath(key), 'звичка у', t => {
+      if (t === null && key !== dayKey(new Date())) throw new ApiError(400, 'За цей день немає нотатки');
+      t ??= this.freshDaily(key);
+      const was = (frontmatter(t)['звички'] || '').replace(/^\[|\]$/g, '').split(',').map(s => s.trim()).filter(Boolean), on = this.habitsOn(key).includes(name);
+      return setFront(t, { 'звички': `[${(on ? was.filter(x => x !== name) : [...new Set([...was, name])]).join(', ')}]` });
+    });
+  }
+  thanks() {
+    if (this.jar?.rev === this.rev) return this.jar.list;
+    const today = dayKey(new Date()), list = [];
+    for (let i = 730; i >= 0; i--) { const key = shift(today, -i), f = this.files.get(this.dailyPath(key)); if (f?.text.includes('За що дякую')) { const e = this.evening(key); if (e.thanks) list.push({ key, path: e.path, text: e.thanks }); } }
+    this.jar = { rev: this.rev, list }; return list;
+  }
+  ofType(type, name) { const f = this.notes().find(f => frontmatter(f.text).type === type), dir = [...new Set([...this.files.keys()].map(p => p.split('/')[0]))].find(d => /ресурси/i.test(d)); return { f, path: f?.path || `${dir ? dir + '/' : ''}${name}.md`, blank: `---\ntype: ${type}\n---\n` }; }
+  questions() {
+    const { f } = this.ofType('відкриті-питання', 'Відкриті питання'), out = [];
+    for (const l of (f?.text || '').split(/\r?\n/)) {
+      const h = /^## (.+?)\s*$/.exec(l), b = /^- (?:\*\*Висновок:\*\*\s*)?(.+)/.exec(l), at = out[out.length - 1];
+      if (h) out.push({ text: h[1], thoughts: [], answer: '' }); else if (b && at) { if (l.startsWith('- **Висновок:**')) at.answer = b[1]; else at.thoughts.push(b[1]); }
+    }
+    // Питання з банку ідей теж чекають на думку
+    for (const n of this.notes()) if (frontmatter(n.text).type === 'банк-ідей') for (const t of tasks(n.text)) { const q = plain(t.text); if (!t.done && q.endsWith('?') && !out.some(x => x.text === q)) out.push({ text: q, thoughts: [], answer: '' }); }
+    return out;
+  }
+  addQuestion(text, thought = '', end = false) {
+    const n = this.ofType('відкриті-питання', 'Відкриті питання'), d = new Date();
+    return this.change(n.path, 'питання в', t => {
+      t ??= n.blank;
+      if (!section(t.split(/\r?\n/), text)) t = `${t.trimEnd()}\n\n## ${text}\n`;
+      return thought ? addTo(t, text, [item(end ? '**Висновок:** ' : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}: `, thought.replace(/\s*\n\s*/g, ' '))]) : t;
+    });
+  }
+  // Нотатки, у яких є що порівнювати: не щоденник, не звіти й не заготовки
+  ideas() { return this.notes().filter(f => { const fm = frontmatter(f.text); return !this.diary(f.path) && f.path.includes('/') && !['розділ', 'glovo-зміна', 'профіль', 'тренування', 'тижневий-огляд', 'зіткнення', 'відкриті-питання', 'банк-ідей'].includes(fm.type) && plain(f.text.replace(/^#{1,6} .*$/gm, '')).length > 120; }).map(f => f.path); }
+  addClash(pair, text) {
+    const n = this.ofType('зіткнення', 'Зіткнення ідей'), d = new Date(), all = [...this.files.keys()], link = p => { const t = title(p), same = all.filter(x => title(x).toLowerCase() === t.toLowerCase()).length > 1; return same ? `[[${p.replace(/\.md$/, '')}|${t}]]` : `[[${t}]]`; };
+    return this.change(n.path, 'зв\'язок у', t => addTo(t ?? n.blank, `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, [item(`${link(pair[0])} × ${link(pair[1])}: `, text)]));
+  }
+  measure(key, metric) { const f = this.files.get(this.dailyPath(key)); return !f ? null : metric === 'mood' ? moodOf(f.text) : tasks(f.text).filter(t => t.done && !t.dropped).length; }
+  happened(key, when) {
+    if (when.startsWith('habit:')) return this.habitsOn(key).includes(when.slice(6));
+    if (when === 'closed') return !!this.info(key).closed;
+    return this.notes().some(f => { const fm = frontmatter(f.text); return fm.type === (when === 'glovo' ? 'glovo-зміна' : 'тренування') && String(fm.date).slice(0, 10) === key; });
+  }
+
   // ---------- Тиждень ----------
   week(from) {
     const days = Array.from({ length: 7 }, (_, i) => shift(from, i)), to = days[6], today = dayKey(new Date()), inWeek = d => d >= from && d <= to;
