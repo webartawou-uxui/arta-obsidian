@@ -10,6 +10,7 @@ import { year as goals } from './year.js';
 import { life } from './life.js';
 import { deck } from './deck.js';
 import { games } from './games.js';
+import { kit } from './kit.js';
 import { LABELS, buildText, goodKey, parseProps, setProp, widget } from './props.js';
 import { dayKey, folder, frontmatter, monday, plain, shift, tasks, title } from './util.js';
 
@@ -165,14 +166,14 @@ function panel(p, here, view) {
   }
   if (p === 'notes' || p === 'n') return group('all', 'Папки', `<div class="tree">${treeHtml()}</div>`);
   const day = h.note ? row(noteHref(h.path), 'note', 'Нотатка дня') : row('#/', 'note', 'Створити нотатку дня', '', false, act('daily'));
-  return `<div class="nav">${day}${h.inboxDir ? row(vaultHref(h.inboxDir), 'tray', 'Вхідні', h.inbox.length) : ''}${row('#/week', 'chart-bar', 'Підсумок тижня', '', p === 'week')}${row('#/year', 'flag-pennant', 'Цілі на рік', '', p === 'year')}${row('#/lab', 'flask', 'Лабораторія', '', p === 'lab')}${row('#/money', 'wallet', 'Гроші', '', p === 'money')}${row('#/shelf', 'books', 'Полиця', '', p === 'shelf')}${row('#/notes', 'dice-five', 'Випадкова нотатка', '', false, act('dice', ''))}</div>
+  return `<div class="nav">${day}${h.inboxDir ? row(vaultHref(h.inboxDir), 'tray', 'Вхідні', h.inbox.length) : ''}${row('#/week', 'chart-bar', 'Підсумок тижня', '', p === 'week')}${row('#/year', 'flag-pennant', 'Цілі на рік', '', p === 'year')}${row('#/lab', 'flask', 'Лабораторія', '', p === 'lab')}${row('#/kit', 'swatches', 'UI-лабораторія', '', p === 'kit')}${row('#/money', 'wallet', 'Гроші', '', p === 'money')}${row('#/shelf', 'books', 'Полиця', '', p === 'shelf')}${row('#/games', 'game-controller', 'Ігри', '', p === 'games')}${row('#/notes', 'dice-five', 'Випадкова нотатка', '', false, act('dice', ''))}</div>
     ${group('pages', 'Мої сторінки', `<div class="nav pagesnav">${secs.map(x => `<a class="nav-item" href="${secHref(x.dir)}">${badge(x)}<span class="cut f">${esc(x.name)}</span>${x.open ? `<span class="num" title="Відкриті задачі">${x.open}</span>` : ''}</a>`).join('')}</div>`)}
     ${group('recent', 'Нещодавні', h.recent.length ? `<div class="nav">${h.recent.slice(0, 5).map(f => row(noteHref(f.path), 'note', title(f.path))).join('')}</div>` : '')}`;
 }
 function side() {
   const p = route().page, scroll = $('.menu')?.scrollTop || 0, h = S.home, secs = sections(), [at, view] = split(p === 's' || p === 'n' ? route().arg : ''), here = at ? secs.find(x => x.dir === secOf(at)?.dir) : null;
   const nav = (href, i, t, on, dot, cls = '') => `<a class="nav-item${on ? ' on' : ''} ${cls}" href="${href}" aria-label="${esc(t)}" data-tip="${esc(t)}"${on ? ' aria-current="page"' : ''}>${icon(i + (on ? '!' : ''))}<span>${esc(t)}</span>${dot ? '<span class="dot" title="Ранок ще не записано"></span>' : ''}</a>`;
-  const name = here?.name || { home: 'Дашборд', calendar: 'Календар', week: 'Підсумок тижня', lab: 'Лабораторія', money: 'Гроші', year: 'Цілі на рік', shelf: 'Полиця', deck: 'Колода викликів', settings: 'Налаштування', s: 'Мої сторінки' }[p] || 'Сховище', week = h.days.slice(-7);
+  const name = here?.name || { home: 'Дашборд', calendar: 'Календар', week: 'Підсумок тижня', lab: 'Лабораторія', money: 'Гроші', year: 'Цілі на рік', shelf: 'Полиця', deck: 'Колода викликів', games: 'Ігри', kit: 'UI-лабораторія', settings: 'Налаштування', s: 'Мої сторінки' }[p] || 'Сховище', week = h.days.slice(-7);
   $('#side').innerHTML = `<div class="rail"><a class="logo" href="#/" aria-label="ArtaObsidian, на дашборд">${logo(32)}</a>
       <button type="button" class="iconbtn unfold" aria-label="Показати панель" data-tip="Показати панель" ${act('panel')}>${icon('sidebar-simple')}</button>
       <nav class="nav" aria-label="Головне меню">${nav('#/', 'squares-four', 'Дашборд', p === 'home', !h.morning.done && !evening())}${nav('#/calendar', 'calendar-blank', 'Календар', p === 'calendar' || p === 'week')}${nav('#/s', 'folders', 'Мої сторінки', p === 's', false, 'phone')}${nav('#/notes', 'compass', 'Сховище', p === 'notes' || p === 'n' && !here)}${nav('#/year', 'flag-pennant', 'Цілі на рік', p === 'year', false, 'desk-only')}${nav('#/lab', 'flask', 'Лабораторія', p === 'lab', false, 'desk-only')}${nav('#/money', 'wallet', 'Гроші', p === 'money', false, 'desk-only')}${nav('#/settings', 'gear-six', 'Налаштування', p === 'settings', false, 'phone')}</nav>
@@ -395,7 +396,7 @@ async function show() {
   index();
   if (page === 'home') await W.load();
   if (my !== turn || !V) return;
-  const html = page === 'calendar' ? calendarPage() : page === 'week' ? weekPage(arg) : page === 'lab' ? L.page() : page === 'year' ? Y.page(arg) : page === 'shelf' ? O.shelfPage() : page === 'deck' ? K.page() : page === 'money' ? (await W.load(), W.page(arg)) : page === 'notes' ? notesPage(arg) : page === 's' ? sectionPage(arg) : page === 'n' ? await notePage(arg) : page === 'settings' ? await settingsPage() : homePage();
+  const html = page === 'calendar' ? calendarPage() : page === 'week' ? weekPage(arg) : page === 'lab' ? L.page() : page === 'year' ? Y.page(arg) : page === 'shelf' ? O.shelfPage() : page === 'deck' ? K.page() : page === 'kit' ? U.page() : page === 'games' ? `<header class="head"><h1 class="display">Ігри</h1></header>${G.homeCard()}${K.homeCard()}` : page === 'money' ? (await W.load(), W.page(arg)) : page === 'notes' ? notesPage(arg) : page === 's' ? sectionPage(arg) : page === 'n' ? await notePage(arg) : page === 'settings' ? await settingsPage() : homePage();
   if (my !== turn || !V) return;
   if (!S.edit && S.focus) { S.focus = null; clearInterval(ticking); }
   document.body.classList.toggle('focus', !!S.focus && page === 'n');
@@ -607,6 +608,7 @@ const W = wallet({ icon, btn, act, card, quiet, plural, money, shortDate, longDa
 const Y = goals({ icon, btn, act, card, plural, money, shortDate, modal, close: closeModal, toast, show, state: () => S, vault: () => V });
 const K = deck({ icon, btn, act, card, quiet, plural, toast, show, vault: () => V });
 const G = games({ icon, btn, act, card, modal, close: closeModal, show, vault: () => V });
+const U = kit({ icon, btn, act, card, quiet, modal, close: closeModal, toast, show, vault: () => V });
 const O = life({ icon, btn, act, card, quiet, plural, modal, close: closeModal, toast, show, route, state: () => S, vault: () => V });
 let install = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -614,7 +616,7 @@ const A = {
   arrange: async () => { S.arrange = true; if (route().page !== 'home') { location.hash = '#/'; return; } await show(); scrollTo(0, 0); }, arranged: async () => { S.arrange = false; await show(); }, blockreset: async () => { await V.saveSettings({ home: null }); await show(); },
   blockmove: async v => { const [id, how] = JSON.parse(v), l = structuredClone(S.lay), k = Object.keys(l).find(k => l[k].includes(id)), i = l[k].indexOf(id); l[k].splice(i, 1); if (how === 'up') l[k].splice(i - 1, 0, id); else if (how === 'down') l[k].splice(i + 1, 0, id); else l[how === 'off' ? 'off' : how === 'side' ? (k === 'm' ? 's' : 'm') : 'm'].push(id); await keepLay(l); $(`[data-id="${CSS.escape(v)}"]:not(:disabled)`)?.focus(); },
   install: async () => { if (!install) return modal(`<h2 class="h2">Встановити як програму</h2><ul class="steps"><li>Chrome або Edge на комп'ютері: значок встановлення праворуч в адресному рядку.</li><li>Android: меню ⋮, потім «Додати на головний екран».</li><li>iPhone: «Поділитися», потім «На початковий екран».</li></ul><div class="row g8" style="justify-content:flex-end">${btn('Зрозуміло', '', 'accent', 'close')}</div>`); install.prompt(); await install.userChoice; install = null; },
-  ...L.actions, ...W.actions, ...Y.actions, ...O.actions, ...K.actions, ...G.actions,
+  ...L.actions, ...W.actions, ...Y.actions, ...O.actions, ...K.actions, ...G.actions, ...U.actions,
   dice: dir => { const all = [...atlas().notes.keys()].filter(p => (!dir || p.startsWith(dir + '/')) && plain(V.files.get(p).text).length > 40), l = all.filter(p => p !== S.diced); if (!all.length) return toast('Тут ще немає нотаток'); const p = (l.length ? l : all)[Math.floor(Math.random() * (l.length || all.length))]; S.diced = p; go(noteHref(p)); },
   more: (_, el) => { if (closeDrop()) return; el.setAttribute('aria-expanded', 'true'); el.insertAdjacentHTML('afterend', `<div class="drop" role="menu">${quick().map(([i, t, a, id]) => `<button type="button" role="menuitem" class="item" ${act(a, id)}>${icon(i)}<span>${esc(t)}</span></button>`).join('')}</div>`); $('.drop button').focus(); },
   quick: openQuick, panel: () => { const on = !document.body.classList.contains('slim'); slim(on); keep('slim', on); if ($('#map')) drawMap(); $(on ? '.unfold' : '.pane-head [data-act=panel]')?.focus(); },
@@ -697,6 +699,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
+  if (f.dataset.kitForm) return run(() => U.forms[f.dataset.kitForm](f), f);
   if (f.dataset.deck) return run(() => K.forms[f.dataset.deck](f), f);
   if (f.dataset.life) return run(() => O.forms[f.dataset.life](f), f);
   if (f.dataset.year) return run(() => Y.forms[f.dataset.year](f), f);
@@ -730,7 +733,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.m) S.m[t.dataset.m] = t.value;
   if (t.id === 'thought') S.thought = t.value;
-  L.input(t); Y.input(t);
+  L.input(t); Y.input(t); U.input(t);
   if (t.dataset.eve) S.eve[t.dataset.eve] = t.value;
   if (t.dataset.w) S.w[t.dataset.w] = t.value;
   if (t.dataset.goal && t.tagName === 'INPUT') S.w.goals[t.dataset.goal] = t.value;
